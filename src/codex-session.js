@@ -51,7 +51,8 @@ export class CodexSession extends BaseSession {
   }
 
   _buildArgs(text) {
-    const args = [CODEX_BIN, 'exec', '--json', '--color', 'never', '--skip-git-repo-check'];
+    // 不带 argv0：以前首位的 'codex' 被当成 prompt，exec 子命令反倒成了参数
+    const args = ['exec', '--json', '--color', 'never', '--skip-git-repo-check'];
     args.push(...(SANDBOX_FLAGS[this.permission_mode] || []));
     if (this.channel !== null) {
       const ch = this.channel;

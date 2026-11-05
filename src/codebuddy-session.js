@@ -198,8 +198,11 @@ export class CodebuddySession extends BaseSession {
 
   _buildArgs() {
     const useResume = this.resume_flag || this.started_once;
+    // Node spawn 的 args 不含 argv0：这里以前照搬 Python subprocess 写法把二进制名
+    // 放在首位，CLI 把多出来的 'codebuddy' 当成位置参数 prompt，冷启动时和 stdin
+    // 那条真消息各起一个请求、互相 abort——用户消息有时被吞，整轮零输出挂到 300s 超时
     const args = [
-      CODEBUDDY_BIN, '-p',
+      '-p',
       '--input-format', 'stream-json',
       '--output-format', 'stream-json',
       '--include-partial-messages',
@@ -258,6 +261,7 @@ export class CodebuddySession extends BaseSession {
       const args = this._buildArgs();
       this.started_once = true;
       this.aborted_sent = false;
+      this._replaying = false;
       this.ready = this._makeReady();
       this.proc = spawnDetached(CODEBUDDY_BIN, args, {
         cwd: this.cwd,
@@ -373,6 +377,23 @@ export class CodebuddySession extends BaseSession {
   }
 
   async _dispatch(obj) {
+    // --resume 冷启动时 CLI 先回放历史（ResumeReplay）：system:init(model:"unknown")
+    // → 旧 user/assistant → result(duration_api_ms:0)，然后才是真 init 和本轮。
+    // 以前参数里多一个 'codebuddy' 位置参数，回放总是 500 失败，从没见过这些帧；
+    // 参数修正后回放成功，不滤掉的话旧回复会当成本轮正文落盘/广播、回放 result
+    // 会发一个空 final。回放窗口内的帧一律丢弃，也不算本轮输出
+    if (obj.type === 'system' && obj.subtype === 'init' && String(obj.model || '') === 'unknown') {
+      this._replaying = true;
+      return;
+    }
+    if (this._replaying) {
+      if (obj.type === 'result') { this._replaying = false; return; }
+      if (obj.type === 'system' && obj.subtype === 'init') {
+        this._replaying = false; // 回放没收尾就进了真 init：按正常帧处理
+      } else if (obj.type !== 'control_response' && obj.type !== 'control_request') {
+        return;
+      }
+    }
     // 静默重发判定：init / control_response 是握手噪声，不算实质输出
     if (obj.type !== 'control_response' && !(obj.type === 'system' && obj.subtype === 'init')) {
       this._markTurnSeen();

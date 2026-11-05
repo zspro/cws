@@ -65,8 +65,9 @@ export class ClaudeSession extends BaseSession {
 
   _buildArgs() {
     const useResume = (this.resume_flag || this.started_once) && this._hasHistory();
+    // 不带 argv0（同 codebuddy-session：多出的二进制名会被 CLI 当成位置参数 prompt）
     const args = [
-      CLAUDE_BIN, '-p',
+      '-p',
       '--input-format', 'stream-json',
       '--output-format', 'stream-json',
       '--include-partial-messages',
