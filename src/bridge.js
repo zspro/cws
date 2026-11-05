@@ -1676,6 +1676,7 @@ export class Bridge {
    *  广播 kx_log 给全部已认证连接。返回实际新增的条目（重复/非法的不算）。 */
   kxLogAppend(list) {
     const out = [];
+    let reorder = false; // 有条目插到中间：jsonl 追加写会乱序，整份重写
     for (const raw of list) {
       if (!raw || typeof raw !== 'object') continue;
       const role = String(raw.role || '');
@@ -1684,16 +1685,27 @@ export class Bridge {
       let eid = typeof raw.eid === 'string' && raw.eid ? raw.eid.slice(0, 40) : '';
       if (eid && this._kxEids.has(eid)) continue; // 幂等：广播回环/重报不重复
       if (!eid) eid = 's' + crypto.randomBytes(8).toString('hex');
-      const e = { eid, role, text, ts: Date.now() };
+      // 端侧补报（桥重启丢流水后笔端 kx.history 对表回传）保留原始 ts 并按时间
+      // 插回原位：以前一律改成 now 追加到末尾，旧对话被「复活」成最新、挤进
+      // _kxContext 的最近 40 条。ts 只认 [now-30天, now+5min]，坏钟/伪造按 now
+      const t0 = Date.now();
+      const rts = Number(raw.ts);
+      const ts = Number.isFinite(rts) && rts > t0 - 30 * 86400_000 && rts <= t0 + 300_000 ? Math.round(rts) : t0;
+      const e = { eid, role, text, ts };
       if (raw.prompt) e.prompt = String(raw.prompt).slice(0, 2000);
-      this.kxlog.push(e);
+      let at = this.kxlog.length;
+      while (at > 0 && Number(this.kxlog[at - 1].ts) > ts) at--;
+      if (at === this.kxlog.length) this.kxlog.push(e);
+      else { this.kxlog.splice(at, 0, e); reorder = true; }
       this._kxEids.add(eid);
       out.push(e);
-      try { fs.appendFileSync(KXLOG_PATH, JSON.stringify(e) + '\n'); } catch { /* 同上 */ }
+      if (!reorder) {
+        try { fs.appendFileSync(KXLOG_PATH, JSON.stringify(e) + '\n'); } catch { /* 同上 */ }
+      }
     }
     if (!out.length) return out;
-    if (this.kxlog.length > KXLOG_MAX + 100) {
-      this.kxlog = this.kxlog.slice(-KXLOG_MAX);
+    if (reorder || this.kxlog.length > KXLOG_MAX + 100) {
+      if (this.kxlog.length > KXLOG_MAX + 100) this.kxlog = this.kxlog.slice(-KXLOG_MAX);
       try { fs.writeFileSync(KXLOG_PATH, this.kxlog.map((e) => JSON.stringify(e)).join('\n') + '\n'); } catch { /* 同上 */ }
     }
     if (this._kxEids.size > 4000) this._kxEids = new Set(this.kxlog.map((e) => e.eid));

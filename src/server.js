@@ -121,7 +121,10 @@ function readBody(req, cap = 1024 * 1024) {
     const finish = (v) => { if (!done) { done = true; resolve(v); } };
     req.on('data', (c) => {
       size += c.length;
-      if (size > cap) { finish(null); req.destroy(); return; }
+      // 超限：只停止缓存、继续排空，不 destroy——先拆连接的话调用方的 413
+      // 根本写不出去，笔端只看到网络错误、按断线重连（「附件太大」提示永远到不了）。
+      // 调用方回 413 时带 connection: close，响应写完由 Node 收掉连接
+      if (size > cap) { chunks.length = 0; finish(null); return; }
       chunks.push(c);
     });
     req.on('end', () => finish(Buffer.concat(chunks).toString('utf8')));
@@ -167,6 +170,7 @@ async function handlePollUp(req, res) {
   if (!conn) return;
   const raw = await readBody(req, POLL_UP_MAX_BYTES);
   if (raw === null) {
+    res.setHeader('connection', 'close');
     jsonRes(res, 413, { code: 'too_large' });
     return;
   }
