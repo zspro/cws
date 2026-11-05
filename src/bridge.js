@@ -1366,6 +1366,9 @@ export class Bridge {
         backend: meta.backend || 'claude',
         gateway: meta.gateway || null,
         permission_mode: meta.permission_mode || null,
+        // 与内存会话同形（project: s.project_id || ''）：缺了这个字段，客户端
+        // 拿到 undefined→''，每次轮询都把闲置会话的项目归属清成「未分类」
+        project: meta.project || '',
         title,
         remark: meta.remark || '',
       });
