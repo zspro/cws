@@ -1,0 +1,325 @@
+/* ============================================================
+   cws 控制台 —— HeroUI v3 + Tailwind v4
+   纸墨风的视觉语言通过覆盖 HeroUI 语义 token 保留：
+   奶油纸底 + 暖墨字 + 灰玫瑰点缀，层次靠墨色透明度叠加。
+   ============================================================ */
+
+@import "tailwindcss";
+@import "@heroui/styles";
+/* 只引实际用到的 Pro 组件样式，避免整包 CSS 把产物撑到 900KB+ */
+@import "@heroui-pro/react/css/components/chat-message.css";
+@import "@heroui-pro/react/css/components/approval-card.css";
+@import "@heroui-pro/react/css/components/prompt-input.css";
+@import "@heroui-pro/react/css/components/native-select.css";
+@import "@heroui-pro/react/css/components/chat-tool.css";
+@import "@heroui-pro/react/css/components/model-selector.css";
+
+@theme {
+  --font-sans: "Inter", "Noto Sans SC", -apple-system, "Segoe UI", "PingFang SC",
+    "Microsoft YaHei", sans-serif;
+  --font-serif: "Noto Serif SC", "Songti SC", Georgia, serif;
+  --font-mono: ui-monospace, "Cascadia Code", "JetBrains Mono", Consolas, monospace;
+}
+
+/* ------------------------------------------------------------------
+   纸墨主题：覆盖 HeroUI 浅色语义变量（unlayered，优先于 @layer base）
+   ------------------------------------------------------------------ */
+:root,
+.light,
+.default,
+[data-theme="light"],
+[data-theme="default"] {
+  color-scheme: light;
+
+  --background: #f6f4ee;
+  --foreground: #17170f;
+
+  --surface: #fcfbf7;
+  --surface-foreground: var(--foreground);
+  --surface-secondary: #f1efe7;
+  --surface-secondary-foreground: var(--foreground);
+  --surface-tertiary: #eae7dd;
+  --surface-tertiary-foreground: var(--foreground);
+
+  --overlay: #fdfcf9;
+  --overlay-foreground: var(--foreground);
+
+  --muted: #6f6e60;
+  --default: #ebe8de;
+  --default-foreground: #17170f;
+
+  --field-background: #fbfaf6;
+  --field-foreground: #17170f;
+  --field-placeholder: #8d8b7c;
+  --field-border: rgba(23, 23, 15, 0.12);
+
+  --accent: #c4748c;
+  --accent-foreground: #fdfbf7;
+  --success: #4a9e5c;
+  --success-foreground: #fdfbf7;
+  --warning: #b8860b;
+  --warning-foreground: #fdfbf7;
+  --danger: #b0503c;
+  --danger-foreground: #fdfbf7;
+
+  --segment: #ffffff;
+  --segment-foreground: var(--foreground);
+
+  --border: rgba(23, 23, 15, 0.14);
+  --separator: rgba(23, 23, 15, 0.1);
+  --focus: var(--accent);
+  --link: var(--foreground);
+
+  --backdrop: rgba(23, 23, 15, 0.42);
+  --scrollbar-thumb: rgba(23, 23, 15, 0.26);
+
+  --radius: 0.75rem;
+  --field-radius: 0.75rem;
+  --field-border-width: 1px;
+
+  /* 纸墨风阴影：极浅、暖灰、无蓝调 */
+  --surface-shadow: 0 1px 2px rgba(23, 23, 15, 0.04), 0 12px 32px rgba(23, 23, 15, 0.05);
+  --overlay-shadow: 0 2px 6px rgba(23, 23, 15, 0.06), 0 24px 60px rgba(23, 23, 15, 0.14);
+  --field-shadow: 0 0 0 0 transparent inset;
+}
+
+html,
+body,
+#root {
+  height: 100%;
+}
+
+body {
+  margin: 0;
+  background: var(--background);
+  color: var(--foreground);
+  font-family: var(--font-sans);
+  -webkit-font-smoothing: antialiased;
+  overflow: hidden;
+}
+
+::selection {
+  background: var(--foreground);
+  color: var(--background);
+}
+
+/* 细滚动条（侧栏 / 消息流 / 面板） */
+.cws-scroll {
+  scrollbar-width: thin;
+  scrollbar-color: var(--scrollbar-thumb) transparent;
+}
+.cws-scroll::-webkit-scrollbar {
+  width: 5px;
+  height: 5px;
+}
+.cws-scroll::-webkit-scrollbar-thumb {
+  background: var(--scrollbar-thumb);
+  border-radius: 3px;
+}
+.cws-scroll::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+/* ------------------------------------------------------------------
+   动效：进场 / 呼吸点 / 启动页
+   ------------------------------------------------------------------ */
+@keyframes cws-rise {
+  from {
+    opacity: 0;
+    transform: translateY(12px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+.cws-rise {
+  animation: cws-rise 0.45s cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+
+@keyframes cws-blink {
+  0%,
+  100% {
+    opacity: 0.25;
+  }
+  50% {
+    opacity: 1;
+  }
+}
+.cws-dot {
+  animation: cws-blink 1.4s ease-in-out infinite;
+}
+
+@keyframes cws-bloom {
+  from {
+    opacity: 0;
+    transform: scale(0.4) rotate(-30deg);
+  }
+  to {
+    opacity: 1;
+    transform: scale(1) rotate(0);
+  }
+}
+@keyframes cws-fade-up {
+  from {
+    opacity: 0;
+    transform: translateY(14px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+/* ------------------------------------------------------------------
+   Markdown（assistant 正文 / 卡西流水）
+   ------------------------------------------------------------------ */
+.md {
+  font-size: 15.5px;
+  line-height: 1.85;
+  word-break: break-word;
+}
+.md > :first-child {
+  margin-top: 0;
+}
+.md > :last-child {
+  margin-bottom: 0;
+}
+.md p {
+  margin: 0 0 0.7em;
+}
+.md ul,
+.md ol {
+  margin: 0 0 0.7em;
+  padding-left: 1.4em;
+}
+.md ul {
+  list-style: disc;
+}
+.md ol {
+  list-style: decimal;
+}
+.md li {
+  margin: 0.2em 0;
+}
+.md h1,
+.md h2,
+.md h3,
+.md h4 {
+  font-size: 1.05em;
+  font-weight: 600;
+  margin: 1em 0 0.5em;
+}
+.md code {
+  font-family: var(--font-mono);
+  font-size: 0.86em;
+  background: rgba(23, 23, 15, 0.07);
+  border-radius: 6px;
+  padding: 1px 6px;
+}
+.md pre {
+  background: rgba(23, 23, 15, 0.045);
+  border-radius: 12px;
+  padding: 12px 14px;
+  margin: 0 0 0.7em;
+  overflow-x: auto;
+}
+.md pre code {
+  background: transparent;
+  padding: 0;
+  font-size: 12.5px;
+  line-height: 1.65;
+}
+.md blockquote {
+  border-left: 3px solid var(--border);
+  padding-left: 12px;
+  margin: 0 0 0.7em;
+  color: var(--muted);
+}
+.md table {
+  border-collapse: collapse;
+  margin: 0 0 0.7em;
+  font-size: 0.92em;
+}
+.md th,
+.md td {
+  border: 1px solid var(--border);
+  padding: 5px 10px;
+  text-align: left;
+}
+.md th {
+  background: rgba(23, 23, 15, 0.04);
+}
+.md a {
+  color: var(--foreground);
+  text-decoration: underline;
+  text-decoration-color: var(--accent);
+  text-underline-offset: 3px;
+}
+.md img,
+.md video {
+  max-width: 100%;
+  border-radius: 12px;
+  margin: 4px 0;
+}
+.md hr {
+  border: none;
+  border-top: 1px solid var(--separator);
+  margin: 1em 0;
+}
+
+/* 用户消息里的图片 */
+.bubble-img {
+  max-width: 200px;
+  max-height: 200px;
+  border-radius: 12px;
+  border: 1px solid var(--border);
+  display: block;
+}
+
+/* ------------------------------------------------------------------
+   工具详情：代码高亮 / diff / 终端
+   ------------------------------------------------------------------ */
+.tok-cm {
+  color: #8a8878;
+}
+.tok-str {
+  color: #4a7c59;
+}
+.tok-num {
+  color: #a05c2c;
+}
+.tok-kw {
+  color: #7c6a9e;
+}
+
+.td-add {
+  background: rgba(74, 158, 92, 0.1);
+}
+.td-del {
+  background: rgba(176, 80, 60, 0.1);
+}
+
+/* ------------------------------------------------------------------
+   终端（xterm 需要裸容器，不能有 padding / overflow）
+   ------------------------------------------------------------------ */
+.term-host {
+  padding: 0;
+  overflow: hidden;
+}
+.term-host .xterm {
+  height: 100%;
+  padding: 12px 14px;
+}
+.term-host .xterm-viewport {
+  background: transparent !important;
+}
+
+/* 卡西流水里的触发条目 */
+.kx-trig {
+  align-self: center;
+  max-width: 80%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}

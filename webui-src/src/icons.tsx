@@ -14,17 +14,6 @@ function base(size: number, className: string | undefined, children: React.React
   );
 }
 
-/** 桥：cws 品牌标识（两个节点一线牵） */
-export const IconBridge = ({ size = 16, className }: P) =>
-  base(size, className, (
-    <>
-      <circle cx="5" cy="12" r="2.6" />
-      <circle cx="19" cy="12" r="2.6" />
-      <path d="M7.6 12h8.8" />
-      <path d="M12 5.5v13" />
-    </>
-  ));
-
 /** 终端：shell 工具 */
 export const IconTerminal = ({ size = 16, className }: P) =>
   base(size, className, (

@@ -1,8 +1,10 @@
-// ChatHead.tsx —— 单排顶栏：汉堡 / 品牌 / 标题 / 停止·齿轮·删除 / 新建。
+// ChatHead.tsx —— 单排顶栏：汉堡 / 标题 / 停止·终端·齿轮·删除 / 新建。
 // 卡西管理台视图时标题固定为"卡西"；会话视图同旧（设置卡收在齿轮里）。
 import { useEffect, useState } from "react";
+import { Button, Input, Label, Popover } from "@heroui/react";
+import { NativeSelect } from "@heroui-pro/react/native-select";
 import { AGENT_OPTIONS, PERM_OPTIONS, store, useStore } from "../store";
-import { IconBridge, IconGear, IconMenu, IconPlus, IconStop, IconTerminal, IconTrash, IconWatch } from "../icons";
+import { IconGear, IconMenu, IconPlus, IconStop, IconTerminal, IconTrash, IconWatch } from "../icons";
 
 export default function ChatHead({ onNav }: { onNav: () => void }) {
   const st = useStore();
@@ -23,172 +25,146 @@ export default function ChatHead({ onNav }: { onNav: () => void }) {
     : "";
 
   return (
-    <>
-      <div className="topbar">
-        <button className="hamburger" onClick={onNav}><IconMenu size={17} /></button>
-        <div className="brand">
-          <span className="brand-mark"><IconBridge size={17} /></span>
-          {!info && !inKx && <span className="brand-word">cws</span>}
-          <span className={"dot" + (st.connected ? " on" : "")} title={st.connected ? "已连接" : "重连中…"} />
+    <div className="relative flex shrink-0 items-center gap-2.5 border-b border-separator px-3 py-2.5 sm:px-6">
+      <Button isIconOnly size="sm" variant="ghost" aria-label="切换侧栏" className="text-muted" onPress={onNav}>
+        <IconMenu size={17} />
+      </Button>
+
+      {inKx ? (
+        <div className="flex min-w-0 flex-col">
+          <span className="text-[13px] font-semibold text-accent">卡西</span>
+          <span className="truncate text-[11.5px] text-muted">桥管理助手 · 会话 / 渠道 / 更新</span>
         </div>
-        {inKx ? (
-          <div className="tb-title" title="卡西 · 桥的自动管理助手">
-            <span className="ch-remark kx">卡西</span>
-            <span className="tb-text">桥管理助手 · 会话 / 渠道 / 更新</span>
+      ) : info ? (
+        <>
+          <div className="flex min-w-0 flex-1 items-baseline gap-2" title={meta || undefined}>
+            {info.remark ? (
+              <span className="shrink-0 rounded-md bg-accent/12 px-1.5 py-0.5 text-[11px] font-medium text-accent">
+                {"#" + info.remark}
+              </span>
+            ) : null}
+            <span className="truncate text-[13.5px] font-medium">
+              {info.title || "会话 " + info.session_id.slice(0, 12)}
+            </span>
           </div>
-        ) : info ? (
-          <>
-            <div className="tb-title" title={meta || undefined}>
-              {info.remark ? <span className="ch-remark">{"#" + info.remark}</span> : null}
-              <span className="tb-text">{info.title || "会话 " + info.session_id.slice(0, 12)}</span>
-            </div>
-            <div className="tb-sess">
-              {info.turn_active && (
-                <button className="stop-btn" onClick={() => store.stop()}>
-                  <IconStop size={13} /> 停止
-                </button>
-              )}
-              {(() => {
-                // 按渠道分组：官方服务 + 当前会话后端能用的渠道（krio / krio-oai 这类
-                // 同名模型只出现协议对得上的那个）。选项值 = 渠道\u0001模型，渠道明确下发
-                if (info.backend === "openclaw") return null;
-                const groups: { channel: string; label: string; models: string[] }[] = [];
-                const push = (g: { channel: string; label: string; models: string[] }, m?: string | null) => {
-                  if (m && !g.models.includes(m)) g.models.push(m);
-                };
-                const official = { channel: "", label: ({ claude: "Claude", codex: "Codex", codebuddy: "CodeBuddy", "codebuddy-tui": "CodeBuddy" } as Record<string, string>)[info.backend] + " 内置", models: [] as string[] };
-                for (const m of (((st.backends?.models as Record<string, string[]> | undefined)?.[info.backend]) || [])) push(official, m);
-                groups.push(official);
-                for (const c of store.channelsForBackend(info.backend)) {
-                  const g = { channel: c.name, label: c.label || c.name, models: [] as string[] };
-                  push(g, c.model);
-                  for (const m of c.models || []) push(g, m);
-                  for (const m of st.models || []) if (m.channel === c.name) push(g, m.model);
-                  groups.push(g);
-                }
-                const cur = (info.channel || "") + "\u0001" + (info.model || "");
-                const known = groups.some((g) => g.channel === (info.channel || "") && g.models.includes(info.model || ""));
-                if (info.model && !known) {
-                  const g = groups.find((x) => x.channel === (info.channel || ""));
-                  if (g) g.models.unshift(info.model);
-                }
-                return (
-                  <select
-                    className="model-chip"
-                    title="当前会话的模型（只影响这个会话）"
-                    value={info.model ? cur : ""}
-                    onChange={(e) => {
-                      const v = e.target.value;
-                      if (!v) { store.applyModel(info.session_id, "", "", true); return; }
-                      const [ch, m] = v.split("\u0001");
-                      store.applyModel(info.session_id, ch, m, !ch);
-                    }}
-                  >
-                    <option value="">默认模型</option>
-                    {groups.filter((g) => g.models.length).map((g) => (
-                      <optgroup key={"g-" + g.channel} label={g.label}>
-                        {g.models.map((m) => (
-                          <option key={g.channel + "/" + m} value={g.channel + "\u0001" + m}>{m}</option>
-                        ))}
-                      </optgroup>
-                    ))}
-                  </select>
-                );
-              })()}
-              {(info.backend === "codebuddy" || info.backend === "codebuddy-tui") && (
-                <button
-                  className={"ghost ch-icon" + (info.backend === "codebuddy-tui" ? " on" : "")}
-                  title={info.backend === "codebuddy-tui"
-                    ? "当前是终端模式 · 点一下切回对话视图"
-                    : "切到终端模式 · 问卡 / 权限框 / 斜杠命令都在终端里"}
-                  onClick={() => store.switchBackend(
-                    info.session_id,
-                    info.backend === "codebuddy-tui" ? "codebuddy" : "codebuddy-tui",
-                  )}
-                >
-                  <IconTerminal size={15} />
-                </button>
-              )}
-              <button
-                className={"ghost ch-icon" + (setOpen ? " on" : "")}
-                title={"会话设置 · " + meta}
-                onClick={() => setSetOpen((v) => !v)}
+
+          <div className="flex shrink-0 items-center gap-1.5">
+            {info.turn_active && (
+              <Button size="sm" variant="danger-soft" onPress={() => store.stop()}>
+                <IconStop size={12} /> 停止
+              </Button>
+            )}
+            {(info.backend === "codebuddy" || info.backend === "codebuddy-tui") && (
+              <Button
+                isIconOnly
+                size="sm"
+                variant={info.backend === "codebuddy-tui" ? "secondary" : "ghost"}
+                aria-label="切换终端模式"
+                className="text-muted"
+                onPress={() => store.switchBackend(
+                  info.session_id,
+                  info.backend === "codebuddy-tui" ? "codebuddy" : "codebuddy-tui",
+                )}
+              >
+                <IconTerminal size={15} />
+              </Button>
+            )}
+            {/* Popover 自带 Esc / 点外部关闭与焦点归还；内容走 portal，不挤占顶栏布局 */}
+            <Popover isOpen={setOpen} onOpenChange={setSetOpen}>
+              <Button
+                isIconOnly
+                size="sm"
+                variant={setOpen ? "secondary" : "ghost"}
+                aria-label="会话设置"
+                className="text-muted"
               >
                 <IconGear size={15} />
-              </button>
-              <button
-                className="ghost ch-icon"
-                title="删除会话"
-                onClick={() => {
-                  if (confirm("删除会话 " + info.session_id + "？（服务端记录清除）")) {
-                    store.dropSession(info.session_id);
-                  }
-                }}
-              >
-                <IconTrash size={15} />
-              </button>
-            </div>
-          </>
-        ) : null}
-        <div className="actions">
-          {inKx ? (
-            <button className="ghost" title="返回会话聊天" onClick={() => store.setView("chat")}><IconWatch size={14} /> 回会话</button>
-          ) : null}
-          <button className="ghost" onClick={() => store.setModal("new")}><IconPlus size={14} /> 新建</button>
-        </div>
-      </div>
-      {setOpen && s && info && !inKx ? (
-        <div className="session-set">
-          <div className="ch-meta set-meta">{meta}</div>
-          <div className="set-grid">
-            <div className="set-field">
-              <span className="set-label">权限模式</span>
-              <select
-                className="ctrl"
-                title="权限等级"
-                value={info.permission_mode}
-                onChange={(e) => store.setPermission(info.session_id, e.target.value)}
-              >
-                {(PERM_OPTIONS[info.backend] || PERM_OPTIONS.claude).map(([v, l]) => <option key={v} value={v}>{l}</option>)}
-              </select>
-            </div>
-            {cb && (
-              <div className="set-field">
-                <span className="set-label">Agent 模式</span>
-                <select
-                  className="ctrl"
-                  title="Agent 模式"
-                  value={info.agent_mode || "ptc"}
-                  onChange={(e) => store.applyAgent(info.session_id, e.target.value)}
-                >
-                  {AGENT_OPTIONS.map(([v, l]) => <option key={v} value={v}>{l}</option>)}
-                </select>
-              </div>
-            )}
-            <div className="set-field model">
-              <span className="set-label">模型</span>
-              <div className="set-row">
-                <input
-                  className="ctrl ch-model"
-                  placeholder={cb && codebuddyModels.length ? "选择或输入模型" : "模型"}
-                  title={model || "模型"}
-                  value={model}
-                  onChange={(e) => setModel(e.target.value)}
-                  onKeyDown={(e) => { if (e.key === "Enter") store.applyModel(info.session_id, "", model); }}
-                  list="codebuddy-models-head"
-                />
-                <button className="ghost" onClick={() => store.applyModel(info.session_id, "", model)}>应用</button>
-                {cb && codebuddyModels.length > 0 && (
-                  <datalist id="codebuddy-models-head">
-                    {codebuddyModels.map((m) => <option key={m} value={m} />)}
-                  </datalist>
-                )}
-              </div>
-            </div>
+              </Button>
+              <Popover.Content placement="bottom end" className="w-[min(520px,calc(100vw-24px))]">
+                <Popover.Dialog className="flex flex-col gap-3">
+                  <div className="truncate text-[11.5px] text-muted">{meta}</div>
+                  <div className="grid gap-3 sm:grid-cols-3">
+                    <NativeSelect fullWidth>
+                      <Label className="text-[11px] text-muted">权限模式</Label>
+                      <NativeSelect.Trigger
+                        title="权限等级"
+                        value={info.permission_mode}
+                        onChange={(e) => store.setPermission(info.session_id, e.target.value)}
+                      >
+                        {(PERM_OPTIONS[info.backend] || PERM_OPTIONS.claude).map(([v, l]) => <NativeSelect.Option key={v} value={v}>{l}</NativeSelect.Option>)}
+                        <NativeSelect.Indicator />
+                      </NativeSelect.Trigger>
+                    </NativeSelect>
+                    {cb && (
+                      <NativeSelect fullWidth>
+                        <Label className="text-[11px] text-muted">Agent 模式</Label>
+                        <NativeSelect.Trigger
+                          title="Agent 模式"
+                          value={info.agent_mode || "ptc"}
+                          onChange={(e) => store.applyAgent(info.session_id, e.target.value)}
+                        >
+                          {AGENT_OPTIONS.map(([v, l]) => <NativeSelect.Option key={v} value={v}>{l}</NativeSelect.Option>)}
+                          <NativeSelect.Indicator />
+                        </NativeSelect.Trigger>
+                      </NativeSelect>
+                    )}
+                    <div className="flex flex-col gap-1.5 sm:col-span-1">
+                      <Label className="text-[11px] text-muted">模型</Label>
+                      <div className="flex items-center gap-1.5">
+                        <Input
+                          className="h-9.5 text-[12.5px]"
+                          placeholder={cb && codebuddyModels.length ? "选择或输入模型" : "模型"}
+                          title={model || "模型"}
+                          value={model}
+                          onChange={(e) => setModel(e.target.value)}
+                          onKeyDown={(e) => { if (e.key === "Enter") store.applyModel(info.session_id, "", model); }}
+                          list="codebuddy-models-head"
+                        />
+                        <Button size="sm" variant="secondary" onPress={() => store.applyModel(info.session_id, "", model)}>
+                          应用
+                        </Button>
+                        {cb && codebuddyModels.length > 0 && (
+                          <datalist id="codebuddy-models-head">
+                            {codebuddyModels.map((m) => <option key={m} value={m} />)}
+                          </datalist>
+                        )}
+                      </div>
+                    </div>
+                  </div>
+                  <div className="text-[11px] leading-relaxed text-muted">
+                    权限改动即时下发；选模型即生效：渠道由服务端按模型自动匹配，只影响当前会话。
+                  </div>
+                </Popover.Dialog>
+              </Popover.Content>
+            </Popover>
+            <Button
+              isIconOnly
+              size="sm"
+              variant="ghost"
+              aria-label="删除会话"
+              className="text-muted hover:text-danger"
+              onPress={() => {
+                if (confirm("删除会话 " + info.session_id + "？（服务端记录清除）")) {
+                  store.dropSession(info.session_id);
+                }
+              }}
+            >
+              <IconTrash size={15} />
+            </Button>
           </div>
-          <div className="set-hint">权限改动即时下发；选模型即生效：渠道由服务端按模型自动匹配，只影响当前会话。</div>
-        </div>
+        </>
       ) : null}
-    </>
+
+      <div className="ml-auto flex items-center gap-1.5">
+        {inKx ? (
+          <Button size="sm" variant="ghost" className="text-muted" onPress={() => store.setView("chat")}>
+            <IconWatch size={14} /> 回会话
+          </Button>
+        ) : null}
+        <Button size="sm" variant="ghost" className="text-muted" onPress={() => store.setModal("new")}>
+          <IconPlus size={14} /> 新建
+        </Button>
+      </div>
+    </div>
   );
 }

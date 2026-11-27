@@ -85,18 +85,22 @@ export default function TermView({ sid }: { sid: string }) {
   }, [sid]);
 
   return (
-    <div className="term-wrap">
-      <div className="term-bar">
-        <span className="term-tag">TUI</span>
-        <span className="term-meta">
+    <div className="relative flex min-h-0 flex-1 flex-col gap-2 px-3 pb-4 pt-3 sm:px-5">
+      <div className="flex flex-wrap items-center gap-2 text-[11.5px] text-muted">
+        <span className="rounded-md bg-foreground/8 px-1.5 py-0.5 font-mono text-[10px] font-semibold text-foreground">TUI</span>
+        <span className="font-mono">
           {info?.agent_mode || "ptc"} · {info?.permission_mode || "default"}
           {info?.model ? " · " + info.model : ""}
           {info?.channel ? " · " + info.channel : ""}
         </span>
-        <span className="term-hint">键盘直接操作终端 · Ctrl-C 中断当前轮</span>
+        <span className="ml-auto hidden sm:inline">键盘直接操作终端 · Ctrl-C 中断当前轮</span>
       </div>
-      <div className="term-box" ref={boxRef} />
-      {booting && <div className="term-boot">终端启动中…</div>}
+      <div className="term-host min-h-0 flex-1 overflow-hidden rounded-2xl bg-[#12161c]" ref={boxRef} />
+      {booting && (
+        <div className="pointer-events-none absolute left-1/2 top-1/2 -translate-x-1/2 -translate-y-1/2 text-[12px] tracking-wide text-[#6b7889]">
+          终端启动中…
+        </div>
+      )}
     </div>
   );
 }

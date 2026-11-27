@@ -1,12 +1,16 @@
-// ChatView.tsx —— 消息流：用户/助手气泡（markdown）、单行工具行、ask 审批卡、
-// 轮次折叠分割线（每轮结束只留最后一条 AI 总结，工具与中间文本自动收起）、
-// 思考指示、系统行、用量小字；近底部时自动跟随滚动。
+// ChatView.tsx —— 消息流：用户/助手消息（HeroUI Pro ChatMessage）、单行工具行、
+// ask 审批卡（Pro ApprovalCard）、轮次折叠分割线、思考指示、系统行、用量小字；
+// 近底部时自动跟随滚动。
 import { memo, useEffect, useRef, useState } from "react";
+import { Button, Card, Chip, Spinner } from "@heroui/react";
+import { ApprovalCard, type ApprovalCardQuestion } from "@heroui-pro/react/approval-card";
+import { ChatMessage } from "@heroui-pro/react/chat-message";
+import { ChatTool } from "@heroui-pro/react/chat-tool";
 import { store, useStore } from "../store";
 import { md } from "../markdown";
 import ToolDetail, { detailSummary } from "./ToolDetail";
 import type { AskFrame, Msg, SessionState } from "../types";
-import { IconCheck, IconChevron, IconFile, IconPencil, IconTerminal } from "../icons";
+import { IconCheck, IconChevron, IconFile, IconPencil, IconTerminal, IconX } from "../icons";
 
 function ToolIcon({ name }: { name: string }) {
   const n = name.toLowerCase();
@@ -25,7 +29,7 @@ function splitTool(text: string): { name: string; brief: string } {
 function ImageRow({ images }: { images?: { media_type: string; data: string }[] }) {
   if (!images || !images.length) return null;
   return (
-    <div className="bubble-imgs">
+    <div className="mb-2 flex max-w-full flex-wrap justify-end gap-1.5">
       {images.map((im, i) => (
         <img key={i} className="bubble-img" src={`data:${im.media_type};base64,${im.data}`} alt="" loading="lazy" />
       ))}
@@ -33,127 +37,181 @@ function ImageRow({ images }: { images?: { media_type: string; data: string }[] 
   );
 }
 
-/** 单行工具行：图标 + 名字 + 摘要截断；运行中亮警示边与呼吸点；
- *  带 detail（完整输入/子代理正文）时点击展开 */
+/** 单行工具行：Pro ChatTool 承载状态图标 + 名称 + 摘要；运行中走 running 态，
+ *  带 detail（完整输入/子代理正文）时可展开 —— 展开体仍是 ToolDetail 的结构化渲染 */
 function ToolLine({ m }: { m: Extract<Msg, { kind: "tool" }> }) {
-  const [open, setOpen] = useState(false);
   const { name, brief } = splitTool(m.text);
   const stat = detailSummary(name, m.detail);
   return (
-    <div
-      className={"tool-line" + (m.run ? " running" : "") + (m.detail ? " expandable" : "") + (m.sub ? " sub" : "")}
-      onClick={m.detail ? () => setOpen(!open) : undefined}
-    >
-      <span className="t-ico"><ToolIcon name={name} /></span>
-      <span className="t-name">{name}</span>
-      {brief ? <span className="t-brief" title={brief}>{brief}</span> : null}
-      {m.run ? <span className="t-run" /> : null}
-      {stat && !open ? <span className="t-stat">{stat}</span> : null}
-      {m.detail ? <span className="t-fold">{open ? "▾" : "▸"}</span> : null}
-      {open && m.detail ? (
-        <div className="t-detail"><ToolDetail name={name} detail={m.detail} /></div>
-      ) : null}
+    <div className={m.sub ? "opacity-70" : ""}>
+      <ChatTool
+        state={m.run ? "input-available" : "output-available"}
+        toolName={name}
+        isExpandable={!!m.detail}
+      >
+        <ChatTool.Trigger>
+          <ChatTool.StatusIcon />
+          <span className="shrink-0 opacity-70"><ToolIcon name={name} /></span>
+          <span className="shrink-0 font-medium text-foreground/80">{name}</span>
+          {brief ? <span className="min-w-0 truncate font-mono text-[11.5px]" title={brief}>{brief}</span> : null}
+          {stat ? <span className="ml-auto shrink-0 font-mono text-[10.5px] tabular-nums text-muted">{stat}</span> : null}
+        </ChatTool.Trigger>
+        {m.detail ? (
+          <ChatTool.Content>
+            <ToolDetail name={name} detail={m.detail} />
+          </ChatTool.Content>
+        ) : null}
+      </ChatTool>
     </div>
   );
 }
 
 const MsgItem = memo(function MsgItem({ m }: { m: Msg }) {
-  if (m.kind === "sys") return <div className="sys">{m.text}</div>;
-  if (m.kind === "stat") return <div className="stat">{m.text}</div>;
+  if (m.kind === "sys") return <div className="cws-rise text-center text-[12.5px] tracking-wide text-muted">{m.text}</div>;
+  if (m.kind === "stat") {
+    return <div className="cws-rise text-center font-mono text-[11px] tabular-nums text-muted/70">{m.text}</div>;
+  }
   if (m.kind === "user") {
     return (
-      <div className="msg user">
-        <div className="msg-body">
-          {m.images?.length ? <ImageRow images={m.images} /> : null}
-          {m.text ? <div className="bubble">{m.text}</div> : null}
-        </div>
-      </div>
+      <ChatMessage.User>
+        <ChatMessage.Bubble className="max-w-[78%]">
+          <ImageRow images={m.images} />
+          {m.text ? <ChatMessage.Content className="whitespace-pre-wrap">{m.text}</ChatMessage.Content> : null}
+        </ChatMessage.Bubble>
+      </ChatMessage.User>
     );
   }
   if (m.kind === "cc") {
     return (
-      <div className="msg assistant">
-        <div className="avatar"><IconTerminal size={13} /></div>
-        <div className="bubble md" dangerouslySetInnerHTML={{ __html: md(m.text) }} />
-      </div>
+      <ChatMessage.Assistant>
+        <ChatMessage.Avatar alt="助手" fallback="C" className="bg-accent/12 text-accent" />
+        <ChatMessage.Body>
+          <ChatMessage.Content>
+            <div className="md" dangerouslySetInnerHTML={{ __html: md(m.text) }} />
+          </ChatMessage.Content>
+        </ChatMessage.Body>
+      </ChatMessage.Assistant>
     );
   }
   if (m.kind !== "ask") return null;
   // 已答复的卡直接不渲染（笔端同款）：答完就消失，不占屏也不留残留行
   if (m.answered) return null;
-  return <AskCard ask={m.ask} answered={m.answered} sid={m.ask.session_id} />;
+  return <AskCard ask={m.ask} sid={m.ask.session_id} />;
 });
 
-function AskCard({ ask, answered, sid }: { ask: AskFrame; answered: null | "allow" | "deny"; sid: string }) {
-  const [answers, setAnswers] = useState<Record<string, string | string[]>>({});
-  const isQ = ask.kind === "question";
-  const cls = "tool-card ask"
-    + (answered === null ? " pending" : answered === "allow" ? " done" : " denied");
+/** 权限请求：一条工具调用的放行 / 拒绝 */
+function PermitCard({ ask, sid }: { ask: AskFrame; sid: string }) {
+  return (
+    <ChatMessage.Assistant>
+      <ChatMessage.Avatar alt="系统" fallback="?" className="bg-accent/12 text-accent" />
+      <ChatMessage.Body>
+        <Card variant="secondary" className="w-full max-w-[560px]">
+          <Card.Content className="flex flex-col gap-2.5 p-3.5">
+            <div className="flex items-center gap-2 text-[13px] font-semibold">
+              <IconCheck size={13} className="text-accent" />
+              权限请求 · {ask.tool_name || "工具"}
+              <Chip size="sm" variant="soft" color="warning" className="ml-auto">等待处理</Chip>
+            </div>
+            {ask.input != null && (
+              <pre className="cws-scroll max-h-48 overflow-auto rounded-lg bg-foreground/[0.04] p-2.5 font-mono text-[11.5px] leading-relaxed text-muted">
+                {JSON.stringify(ask.input, null, 1)}
+              </pre>
+            )}
+            <div className="flex gap-2">
+              <Button size="sm" variant="primary" onPress={() => store.replyAsk(sid, ask.ask_id, "allow")}>
+                允许
+              </Button>
+              <Button size="sm" variant="danger-soft" onPress={() => store.replyAsk(sid, ask.ask_id, "deny", "denied by user")}>
+                <IconX size={12} /> 拒绝
+              </Button>
+            </div>
+          </Card.Content>
+        </Card>
+      </ChatMessage.Body>
+    </ChatMessage.Assistant>
+  );
+}
 
-  const allow = () => {
-    if (isQ) {
-      if (!Object.keys(answers).length) { store.toast("请先选择答案", "err"); return; }
-      store.replyAsk(sid, ask.ask_id, "allow", undefined,
-        { ...(ask.input || {}), answers });
-    } else {
-      store.replyAsk(sid, ask.ask_id, "allow");
-    }
+type AskValue = Record<string, { selected: string[]; custom?: string }>;
+
+function AskCard({ ask, sid }: { ask: AskFrame; sid: string }) {
+  const qs = ask.input?.questions || [];
+
+  if (ask.kind !== "question" || !qs.length) return <PermitCard ask={ask} sid={sid} />;
+
+  const questions: ApprovalCardQuestion[] = qs.map((q, qi) => ({
+    id: "q" + qi,
+    title: (q.header ? q.header + " — " : "") + (q.question || ""),
+    options: (q.options || []).map((o, oi) => ({
+      id: "o" + oi,
+      label: o.label,
+      description: o.description,
+    })),
+    selectionMode: q.multiSelect ? "multiple" : "single",
+    allowCustom: true,
+    allowSkip: false,
+  }));
+
+  /** ApprovalCard 的 {qid: {selected:[oid], custom}} 翻译回 cws 的 {问题: 答案} */
+  const toCwsAnswers = (value: AskValue) => {
+    const out: Record<string, string | string[]> = {};
+    qs.forEach((q, qi) => {
+      const v = value["q" + qi];
+      if (!v) return;
+      const labels = v.selected
+        .map((id) => (q.options || [])[Number(id.slice(1))]?.label)
+        .filter((x): x is string => !!x);
+      const custom = (v.custom || "").trim();
+      if (q.multiSelect) {
+        const all = custom ? [...labels, custom] : labels;
+        if (all.length) out[q.question] = all;
+      } else if (custom) {
+        out[q.question] = custom;
+      } else if (labels[0]) {
+        out[q.question] = labels[0];
+      }
+    });
+    return out;
   };
-  const deny = () => store.replyAsk(sid, ask.ask_id, "deny", "denied by user");
-
-  const answeredText = answered === "allow" ? (isQ ? "已提交回答" : "已允许") : "已拒绝";
 
   return (
-    <div className="msg assistant">
-      <div className="avatar ask-ava">{isQ ? <b>?</b> : <IconCheck size={13} />}</div>
-      <div className="msg-body">
-        <div className={cls}>
-          <div className="tool-head">
-            {isQ ? <b>？</b> : <IconCheck size={13} />}
-            <span className="tool-name">{isQ ? "需要你回答" : "权限请求 · " + (ask.tool_name || "工具")}</span>
-            <span className="tool-status">{answered ? answeredText : "等待处理"}</span>
-          </div>
-          {!isQ && ask.input != null && (
-            <div className="tool-result">{JSON.stringify(ask.input, null, 1)}</div>
-          )}
-          {isQ && ((ask.input?.questions) || []).map((q, qi) => (
-            <div className="ask-q" key={qi}>
-              <div className="qtext">{(q.header ? q.header + " — " : "") + (q.question || "")}</div>
-              {(q.options || []).map((o) => (
-                <label className="q-opt" key={o.label}>
-                  <input
-                    type={q.multiSelect ? "checkbox" : "radio"}
-                    name={`askq-${ask.ask_id}-${qi}`}
-                    value={o.label}
-                    disabled={!!answered}
-                    onChange={(e) => {
-                      const box = e.currentTarget;
-                      const wrap = box.closest(".ask-q") as HTMLElement | null;
-                      if (!wrap) return;
-                      const picked = Array.from(wrap.querySelectorAll("input:checked")).map((x) => (x as HTMLInputElement).value);
-                      setAnswers((prev) => ({
-                        ...prev,
-                        [q.question]: q.multiSelect ? picked : picked[0] ?? "",
-                      }));
-                    }}
-                  />
-                  <span className="q-label">
-                    {o.label}
-                    {o.description ? <em> — {o.description}</em> : null}
-                  </span>
-                </label>
-              ))}
-            </div>
-          ))}
-          <div className="tool-actions">
-            <button className="tool-allow" disabled={!!answered} onClick={allow}>
-              {isQ ? "提交回答" : "允许"}
-            </button>
-            <button className="tool-deny" disabled={!!answered} onClick={deny}>拒绝</button>
-          </div>
-        </div>
-      </div>
-    </div>
+    <ChatMessage.Assistant>
+      <ChatMessage.Avatar alt="系统" fallback="?" className="bg-accent/12 text-accent" />
+      <ChatMessage.Body>
+        <ApprovalCard
+          className="w-full max-w-[560px]"
+          questions={questions}
+          onDismiss={() => store.replyAsk(sid, ask.ask_id, "deny", "denied by user")}
+          onSubmit={({ answers }) => {
+            const mapped = toCwsAnswers(answers as AskValue);
+            if (!Object.keys(mapped).length) { store.toast("请先选择答案", "err"); return; }
+            store.replyAsk(sid, ask.ask_id, "allow", undefined, { ...(ask.input || {}), answers: mapped });
+          }}
+        >
+          <ApprovalCard.Header>
+            <ApprovalCard.Title />
+            <ApprovalCard.Dismiss aria-label="拒绝并关闭" />
+          </ApprovalCard.Header>
+          <ApprovalCard.Content>
+            <ApprovalCard.Options>
+              {(option) => <ApprovalCard.Option value={option.id} />}
+            </ApprovalCard.Options>
+            <ApprovalCard.CustomInput placeholder="其他回答…" />
+          </ApprovalCard.Content>
+          <ApprovalCard.Footer>
+            <ApprovalCard.Steps>
+              {({ question }) => <ApprovalCard.Step id={question.id} />}
+            </ApprovalCard.Steps>
+            <ApprovalCard.StepCount />
+            <ApprovalCard.Actions>
+              <ApprovalCard.Continue>
+                {({ isLastStep }) => (isLastStep ? "提交回答" : "下一题")}
+              </ApprovalCard.Continue>
+            </ApprovalCard.Actions>
+          </ApprovalCard.Footer>
+        </ApprovalCard>
+      </ChatMessage.Body>
+    </ChatMessage.Assistant>
   );
 }
 
@@ -203,12 +261,20 @@ function FoldLine({ plan, open, onClick }: { plan: FoldPlan; open: boolean; onCl
   if (plan.tools) parts.push(plan.tools + " 个工具");
   if (plan.texts) parts.push(plan.texts + " 条过程文本");
   return (
-    <button className={"fold" + (open ? " open" : "")} onClick={onClick} title={open ? "收起" : "展开中间过程"}>
-      <span className="fold-label">
-        <IconChevron size={11} />
+    <div className="ml-10">
+      <Button
+        size="sm"
+        variant="ghost"
+        className="h-7 gap-1.5 px-2 text-[11.5px] text-muted"
+        onPress={onClick}
+        aria-expanded={open}
+      >
+        <span className={"inline-flex transition-transform " + (open ? "rotate-90" : "")}>
+          <IconChevron size={11} />
+        </span>
         {open ? "收起中间过程" : "已折叠 " + parts.join(" · ")}
-      </span>
-    </button>
+      </Button>
+    </div>
   );
 }
 
@@ -279,14 +345,14 @@ export default function ChatView() {
   flush();
 
   return (
-    <div className="scroll" ref={boxRef} onScroll={onScroll}>
-      <div className="messages">
-        {quiet && <div className="chat-hint">输入消息开始对话</div>}
+    <div className="cws-scroll min-h-0 flex-1 overflow-y-auto px-4 pt-6 pb-3 sm:px-6" ref={boxRef} onScroll={onScroll}>
+      <div className="mx-auto flex w-full max-w-[720px] flex-col gap-4">
+        {quiet && <div className="py-[10vh] text-center text-[13px] text-muted">输入消息开始对话</div>}
         {blocks.map((b) => {
           if (b.t === "fold") return <FoldLine key={b.key} plan={b.p} open={b.open} onClick={() => toggle(b.p.key)} />;
           if (b.t === "tools") {
             return (
-              <div className="tool-group" key={b.key}>
+              <div className="ml-10 flex min-w-0 flex-col gap-0.5" key={b.key}>
                 {b.ms.map((m, i) => <ToolLine key={m.mid || "i" + i} m={m} />)}
               </div>
             );
@@ -294,19 +360,25 @@ export default function ChatView() {
           return <MsgItem key={b.key} m={b.m} />;
         })}
         {s.streaming ? (
-          <div className="msg assistant">
-            <div className="avatar"><IconTerminal size={13} /></div>
-            <div className="bubble md" dangerouslySetInnerHTML={{ __html: md(s.streaming) }} />
-          </div>
+          <ChatMessage.Assistant>
+            <ChatMessage.Avatar alt="助手" fallback="C" className="bg-accent/12 text-accent" />
+            <ChatMessage.Body>
+              <ChatMessage.Content>
+                <div className="md" dangerouslySetInnerHTML={{ __html: md(s.streaming) }} />
+              </ChatMessage.Content>
+            </ChatMessage.Body>
+          </ChatMessage.Assistant>
         ) : null}
         {s.thinking != null ? (
-          <div className="msg assistant">
-            <div className="avatar"><IconTerminal size={13} /></div>
-            <div className="thinking">
-              <span className="dots"><i /><i /><i /></span>
-              思考中 · {s.thinking} tokens
-            </div>
-          </div>
+          <ChatMessage.Assistant>
+            <ChatMessage.Avatar alt="助手" fallback="C" className="bg-accent/12 text-accent" />
+            <ChatMessage.Body>
+              <div className="flex items-center gap-2 py-0.5 text-[12.5px] text-muted">
+                <Spinner size="sm" color="current" />
+                思考中 · {s.thinking} tokens
+              </div>
+            </ChatMessage.Body>
+          </ChatMessage.Assistant>
         ) : null}
       </div>
     </div>

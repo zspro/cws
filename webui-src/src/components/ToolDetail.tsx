@@ -55,11 +55,11 @@ export function detailSummary(name: string, detail?: string): string {
 
 function DiffView({ code, sign }: { code: string; sign: "-" | "+" }) {
   return (
-    <div className="td-diff-line">
+    <div className="font-mono text-[11.5px] leading-relaxed">
       {code.split("\n").map((ln, i) => (
-        <div key={i} className={sign === "-" ? "td-del" : "td-add"}>
-          <span className="td-sign">{sign}</span>
-          <span className="td-code">{ln || " "}</span>
+        <div key={i} className={"flex gap-1.5 px-2 " + (sign === "-" ? "td-del" : "td-add")}>
+          <span className="w-2 shrink-0 select-none opacity-60">{sign}</span>
+          <span className="min-w-0 whitespace-pre-wrap break-words">{ln || " "}</span>
         </div>
       ))}
     </div>
@@ -69,15 +69,20 @@ function DiffView({ code, sign }: { code: string; sign: "-" | "+" }) {
 export default function ToolDetail({ name, detail }: { name: string; detail: string }) {
   const n = name.toLowerCase();
   const o = tryJson(detail);
+  const wrapCls = "flex flex-col overflow-hidden rounded-lg border border-separator bg-surface-secondary/50";
+  const headCls = "border-b border-separator px-2.5 py-1.5 font-mono text-[11px] text-muted";
+  const preCls = "cws-scroll max-h-[260px] overflow-auto whitespace-pre-wrap break-words p-2.5 font-mono text-[11.5px] leading-relaxed";
 
   // 编辑类：old_string / new_string → 红绿 diff
   if (o && (o.old_string !== undefined || o.new_string !== undefined)) {
     const file = asStr(o.file_path) || asStr(o.path) || "";
     return (
-      <div className="td-wrap">
-        {file ? <div className="td-head">{file}</div> : null}
-        <DiffView code={asStr(o.old_string)} sign="-" />
-        <DiffView code={asStr(o.new_string)} sign="+" />
+      <div className={wrapCls}>
+        {file ? <div className={headCls}>{file}</div> : null}
+        <div className="py-1.5">
+          <DiffView code={asStr(o.old_string)} sign="-" />
+          <DiffView code={asStr(o.new_string)} sign="+" />
+        </div>
       </div>
     );
   }
@@ -87,9 +92,9 @@ export default function ToolDetail({ name, detail }: { name: string; detail: str
     const file = asStr(o.file_path) || asStr(o.path) || "";
     const content = asStr(o.content);
     return (
-      <div className="td-wrap">
-        <div className="td-head">{file || "写入"} · {content.split("\n").length} 行</div>
-        <pre className="td-pre">{highlight(content, "js")}</pre>
+      <div className={wrapCls}>
+        <div className={headCls}>{file || "写入"} · {content.split("\n").length} 行</div>
+        <pre className={preCls}>{highlight(content, "js")}</pre>
       </div>
     );
   }
@@ -98,18 +103,18 @@ export default function ToolDetail({ name, detail }: { name: string; detail: str
   if (n.includes("bash") || n.includes("shell") || (o && typeof o.command === "string")) {
     const cmd = o ? asStr(o.command) : detail;
     return (
-      <div className="td-term">
-        <span className="td-prompt">$</span>
-        <span className="td-cmd">{highlight(cmd, "sh")}</span>
+      <div className="flex gap-2 rounded-lg border border-separator bg-surface-secondary/50 p-2.5 font-mono text-[11.5px] leading-relaxed">
+        <span className="select-none text-accent">$</span>
+        <span className="min-w-0 whitespace-pre-wrap break-words">{highlight(cmd, "sh")}</span>
       </div>
     );
   }
 
   // REPL / 代码：直接当代码高亮
   if (n.includes("repl") || n.includes("script")) {
-    return <pre className="td-pre">{highlight(detail, "js")}</pre>;
+    return <pre className={preCls + " rounded-lg border border-separator bg-surface-secondary/50"}>{highlight(detail, "js")}</pre>;
   }
 
   // 兜底：JSON 也做高亮，其余原样
-  return <pre className="td-pre">{highlight(detail, o ? "js" : "text")}</pre>;
+  return <pre className={preCls + " rounded-lg border border-separator bg-surface-secondary/50"}>{highlight(detail, o ? "js" : "text")}</pre>;
 }

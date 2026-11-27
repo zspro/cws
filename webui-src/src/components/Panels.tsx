@@ -1,22 +1,45 @@
-// Panels.tsx —— 模态面板：新建会话 / 渠道管理 / 后端与网关 / 会话备注。
-// 布局沿用 kawork 的 overlay + panel 结构。
+// Panels.tsx —— 模态面板：新建会话 / 渠道管理 / 后端与网关 / 会话备注 / 项目。
+// HeroUI Card + Button + Input + NativeSelect 承载。
 import { useEffect, useState } from "react";
+import type { ReactNode } from "react";
+import { Button, Card, Chip, Input } from "@heroui/react";
+import { NativeSelect } from "@heroui-pro/react/native-select";
 import { AGENT_OPTIONS, PERM_OPTIONS, store, useStore } from "../store";
 import type { Backend, Channel, Project } from "../types";
 import { IconX } from "../icons";
 
-export function Shell({ title, onClose, children, wide }: {
-  title: string; onClose: () => void; children: React.ReactNode; wide?: boolean;
+const fieldCls = "h-9 w-full text-[13px]";
+
+function Field({ label, children, className }: {
+  label: string; children: ReactNode; className?: string;
 }) {
   return (
-    <div className="overlay" onMouseDown={(e) => { if (e.target === e.currentTarget) onClose(); }}>
-      <div className={"panel" + (wide ? " wide" : "")}>
-        <div className="panel-head">
-          <h2>{title}</h2>
-          <button className="ghost" onClick={onClose}><IconX size={16} /></button>
-        </div>
-        {children}
-      </div>
+    <label className={"flex flex-col gap-1.5 text-[12px] font-medium text-muted " + (className || "")}>
+      <span>{label}</span>
+      {children}
+    </label>
+  );
+}
+
+export function Shell({ title, onClose, children, wide }: {
+  title: string; onClose: () => void; children: ReactNode; wide?: boolean;
+}) {
+  return (
+    <div
+      className="cws-scroll fixed inset-0 z-40 flex items-start justify-center overflow-y-auto bg-foreground/35 p-3 backdrop-blur-[2px]"
+      onMouseDown={(e) => { if (e.target === e.currentTarget) onClose(); }}
+    >
+      <Card className={"mt-[6vh] mb-6 w-full " + (wide ? "max-w-[780px]" : "max-w-[560px]")}>
+        <Card.Content className="flex flex-col gap-3.5 p-5">
+          <div className="flex items-center justify-between gap-3">
+            <h2 className="text-[16px] font-semibold tracking-tight">{title}</h2>
+            <Button isIconOnly size="sm" variant="ghost" aria-label="关闭" className="text-muted" onPress={onClose}>
+              <IconX size={16} />
+            </Button>
+          </div>
+          {children}
+        </Card.Content>
+      </Card>
     </div>
   );
 }
@@ -48,67 +71,102 @@ export function NewSessionPanel() {
 
   return (
     <Shell title="新建会话" onClose={() => store.setModal(null)}>
-      <label>项目（工作目录）
-        <select value={project} onChange={(e) => setProject(e.target.value)}>
-          <option value="">（不归属项目 · 独立目录）</option>
-          {(st.projects || []).map((pr) => <option key={pr.id} value={pr.id}>{pr.name} · {pr.path}</option>)}
-        </select>
-      </label>
-      <label>会话 ID（留空自动生成）<input value={sid} onChange={(e) => setSid(e.target.value)} placeholder="mychat" /></label>
-      <label>后端
-        <select value={backend} onChange={(e) => setBackend(e.target.value as Backend)}>
-          <option value="claude">claude CLI · 本地</option>
-          <option value="codex">codex CLI · 本地</option>
-          <option value="codebuddy">codebuddy CLI · 本地（对话卡片）</option>
-          <option value="codebuddy-tui">codebuddy CLI · 本地（TUI 终端）</option>
-          <option value="openclaw">openclaw · 远程 OpenClaw 网关</option>
-        </select>
-      </label>
+      <Field label="项目（工作目录）">
+        <NativeSelect fullWidth>
+          <NativeSelect.Trigger value={project} onChange={(e) => setProject(e.target.value)}>
+            <NativeSelect.Option value="">（不归属项目 · 独立目录）</NativeSelect.Option>
+            {(st.projects || []).map((pr) => <NativeSelect.Option key={pr.id} value={pr.id}>{pr.name} · {pr.path}</NativeSelect.Option>)}
+            <NativeSelect.Indicator />
+          </NativeSelect.Trigger>
+        </NativeSelect>
+      </Field>
+      <Field label="会话 ID（留空自动生成）">
+        <Input className={fieldCls} value={sid} onChange={(e) => setSid(e.target.value)} placeholder="mychat" />
+      </Field>
+      <Field label="后端">
+        <NativeSelect fullWidth>
+          <NativeSelect.Trigger value={backend} onChange={(e) => setBackend(e.target.value as Backend)}>
+            <NativeSelect.Option value="claude">claude CLI · 本地</NativeSelect.Option>
+            <NativeSelect.Option value="codex">codex CLI · 本地</NativeSelect.Option>
+            <NativeSelect.Option value="codebuddy">codebuddy CLI · 本地（对话卡片）</NativeSelect.Option>
+            <NativeSelect.Option value="codebuddy-tui">codebuddy CLI · 本地（TUI 终端）</NativeSelect.Option>
+            <NativeSelect.Option value="openclaw">openclaw · 远程 OpenClaw 网关</NativeSelect.Option>
+            <NativeSelect.Indicator />
+          </NativeSelect.Trigger>
+        </NativeSelect>
+      </Field>
       {backend === "openclaw" && (
         <>
-          <label>网关（config.json 的 gateways）
-            <select value={gateway} onChange={(e) => setGateway(e.target.value)}>
-              {(st.backends?.gateways || []).map((g) => <option key={g.name} value={g.name}>{g.name}</option>)}
-              {!st.backends?.gateways.length && <option value="openclaw">openclaw</option>}
-            </select>
-          </label>
-          <label>远程会话 key（留空 = 新建/自动）<input value={remote} onChange={(e) => setRemote(e.target.value)} placeholder="如 agent:main:xxx" /></label>
+          <Field label="网关（config.json 的 gateways）">
+            <NativeSelect fullWidth>
+              <NativeSelect.Trigger value={gateway} onChange={(e) => setGateway(e.target.value)}>
+                {(st.backends?.gateways || []).map((g) => <NativeSelect.Option key={g.name} value={g.name}>{g.name}</NativeSelect.Option>)}
+                {!st.backends?.gateways.length && <NativeSelect.Option value="openclaw">openclaw</NativeSelect.Option>}
+                <NativeSelect.Indicator />
+              </NativeSelect.Trigger>
+            </NativeSelect>
+          </Field>
+          <Field label="远程会话 key（留空 = 新建/自动）">
+            <Input className={fieldCls} value={remote} onChange={(e) => setRemote(e.target.value)} placeholder="如 agent:main:xxx" />
+          </Field>
         </>
       )}
-      <label>渠道
+      <Field label="渠道">
         {backend === "openclaw" ? (
-          <select disabled><option value="">（不适用，模型填裸名）</option></select>
+          <NativeSelect fullWidth>
+            <NativeSelect.Trigger disabled>
+              <NativeSelect.Option value="">（不适用，模型填裸名）</NativeSelect.Option>
+              <NativeSelect.Indicator />
+            </NativeSelect.Trigger>
+          </NativeSelect>
         ) : (
-          <select value={channel} onChange={(e) => setChannel(e.target.value)}>
-            <option value="">（默认渠道）</option>
-            {chans.map((c) => <option key={c.name} value={c.name}>{c.label || c.name}</option>)}
-            {!chans.length && <option value="" disabled>无兼容渠道（可留空用机器默认）</option>}
-          </select>
+          <NativeSelect fullWidth>
+            <NativeSelect.Trigger value={channel} onChange={(e) => setChannel(e.target.value)}>
+              <NativeSelect.Option value="">（默认渠道）</NativeSelect.Option>
+              {chans.map((c) => <NativeSelect.Option key={c.name} value={c.name}>{c.label || c.name}</NativeSelect.Option>)}
+              {!chans.length && <NativeSelect.Option value="" disabled>无兼容渠道（可留空用机器默认）</NativeSelect.Option>}
+              <NativeSelect.Indicator />
+            </NativeSelect.Trigger>
+          </NativeSelect>
         )}
-      </label>
-      <label>模型（留空 = 渠道默认）<input value={model} onChange={(e) => setModel(e.target.value)} list="codebuddy-models" placeholder={cb ? "选择或输入模型，如 glm-5.3-flash" : "如 glm-5.3-flash / openclaw/default"} /></label>
+      </Field>
+      <Field label="模型（留空 = 渠道默认）">
+        <Input
+          className={fieldCls}
+          value={model}
+          onChange={(e) => setModel(e.target.value)}
+          list="codebuddy-models"
+          placeholder={cb ? "选择或输入模型，如 glm-5.3-flash" : "如 glm-5.3-flash / openclaw/default"}
+        />
+      </Field>
       {cb && codebuddyModels.length > 0 && (
         <datalist id="codebuddy-models">
           {codebuddyModels.map((m) => <option key={m} value={m} />)}
         </datalist>
       )}
       {cb && (
-        <label>Agent 模式
-          <select value={agent} onChange={(e) => setAgent(e.target.value)}>
-            {AGENT_OPTIONS.map(([v, l]) => <option key={v} value={v}>{l}</option>)}
-          </select>
-        </label>
+        <Field label="Agent 模式">
+          <NativeSelect fullWidth>
+            <NativeSelect.Trigger value={agent} onChange={(e) => setAgent(e.target.value)}>
+              {AGENT_OPTIONS.map(([v, l]) => <NativeSelect.Option key={v} value={v}>{l}</NativeSelect.Option>)}
+              <NativeSelect.Indicator />
+            </NativeSelect.Trigger>
+          </NativeSelect>
+        </Field>
       )}
-      <label>权限
-        <select value={perm} onChange={(e) => setPerm(e.target.value)}>
-          {(PERM_OPTIONS[backend] || PERM_OPTIONS.claude).map(([v, l]) => <option key={v} value={v}>{l}</option>)}
-        </select>
-      </label>
-      <div className="panel-actions">
-        <button className="ghost" onClick={() => store.setModal(null)}>取消</button>
-        <button className="primary" onClick={() => store.createSession({
+      <Field label="权限">
+        <NativeSelect fullWidth>
+          <NativeSelect.Trigger value={perm} onChange={(e) => setPerm(e.target.value)}>
+            {(PERM_OPTIONS[backend] || PERM_OPTIONS.claude).map(([v, l]) => <NativeSelect.Option key={v} value={v}>{l}</NativeSelect.Option>)}
+            <NativeSelect.Indicator />
+          </NativeSelect.Trigger>
+        </NativeSelect>
+      </Field>
+      <div className="flex justify-end gap-2 pt-1">
+        <Button size="sm" variant="ghost" onPress={() => store.setModal(null)}>取消</Button>
+        <Button size="sm" variant="primary" onPress={() => store.createSession({
           session_id: sid, backend, channel, model, permission_mode: perm, agent_mode: agent || undefined, gateway, remote_key: remote, project: project || undefined,
-        })}>创建</button>
+        })}>创建</Button>
       </div>
     </Shell>
   );
@@ -150,70 +208,81 @@ export function ChannelsPanel() {
 
   return (
     <Shell title="上游渠道与模型" onClose={() => store.setModal(null)} wide>
-      <div className="chan-list">
+      <div className="flex flex-col gap-2">
         {st.channels.map((c) => (
-          <div className="chan-item" key={c.name}>
-            <div className="grow">
-              <div className="name">
+          <div
+            key={c.name}
+            className="flex flex-wrap items-center gap-1.5 rounded-xl border border-separator bg-surface px-3 py-2.5"
+          >
+            <div className="min-w-0 flex-1">
+              <div className="flex flex-wrap items-center gap-1.5 text-[13px] font-medium">
                 {c.label || c.name}
-                <span className="tag gray">{c.name}</span>
-                {c.default ? <span className="tag">默认</span> : null}
+                <Chip size="sm" variant="soft">{c.name}</Chip>
+                {c.default ? <Chip size="sm" variant="primary" color="accent">默认</Chip> : null}
               </div>
-              <div className="detail">
+              <div className="mt-0.5 truncate text-[11.5px] text-muted">
                 {c.base_url} · {c.protocol}/{c.wire_api || "responses"}
                 {c.model ? " · " + c.model : ""}
                 {c.key_tail ? " · key…" + c.key_tail : " · 无key"}
                 {" · models:" + ((c.models || []).length || "-")}
               </div>
             </div>
-            <button className="ghost" onClick={() => store.send("channels.set_default", { channel: c.name })}>默认</button>
-            <button className="ghost" onClick={() => store.send("channel.test", { channel: c.name, model: c.model })}>测试</button>
-            <button className="ghost" onClick={() => openForm(c)}>编辑</button>
-            <button className="ghost chan-del" onClick={() => {
+            <Button size="sm" variant="ghost" onPress={() => store.send("channels.set_default", { channel: c.name })}>默认</Button>
+            <Button size="sm" variant="ghost" onPress={() => store.send("channel.test", { channel: c.name, model: c.model })}>测试</Button>
+            <Button size="sm" variant="ghost" onPress={() => openForm(c)}>编辑</Button>
+            <Button size="sm" variant="danger-soft" onPress={() => {
               if (confirm("删除渠道 " + c.name + "？")) store.send("channels.delete", { channel: c.name });
-            }}>删</button>
+            }}>删</Button>
           </div>
         ))}
-        {!st.channels.length && <div className="panel-tip">还没有渠道，点下方新增。</div>}
+        {!st.channels.length && <div className="text-[12.5px] text-muted">还没有渠道，点下方新增。</div>}
       </div>
       {editing === null ? (
-        <button className="ghost" onClick={() => openForm()}>＋ 新增渠道</button>
+        <Button size="sm" variant="secondary" className="self-start" onPress={() => openForm()}>＋ 新增渠道</Button>
       ) : (
-        <div className="subform">
-          <div className="subform-title">{editing ? "编辑渠道：" + editing : "新增渠道"}</div>
-          <div className="form-grid">
-            <label>名称<input value={draft.name} disabled={!!editing} onChange={(e) => setDraft({ ...draft, name: e.target.value })} /></label>
-            <label>显示名<input value={draft.label} onChange={(e) => setDraft({ ...draft, label: e.target.value })} /></label>
-            <label>Base URL<input value={draft.base_url} onChange={(e) => setDraft({ ...draft, base_url: e.target.value })} placeholder="https://api.xxx.com/v1" /></label>
-            <label>协议
-              <select value={draft.protocol} onChange={(e) => setDraft({ ...draft, protocol: e.target.value })}>
-                <option value="anthropic">anthropic · /v1/messages（claude 后端）</option>
-                <option value="openai">openai · /v1/responses（codex 后端）</option>
-                <option value="auto">auto · 双协议</option>
-              </select>
-            </label>
-            <label>wire API
-              <select value={draft.wire_api} onChange={(e) => setDraft({ ...draft, wire_api: e.target.value })}>
-                <option value="responses">responses（推荐，codex ≥0.135 必选）</option>
-                <option value="chat">chat（旧版 codex / 其他兼容端）</option>
-              </select>
-            </label>
-            <label>默认模型<input value={draft.model} onChange={(e) => setDraft({ ...draft, model: e.target.value })} /></label>
-            <label>API Key
-              <input
-                type="password" value={draft.api_key}
+        <div className="flex flex-col gap-3 rounded-xl border border-separator bg-surface-secondary/60 p-3">
+          <div className="text-[13px] font-semibold">{editing ? "编辑渠道：" + editing : "新增渠道"}</div>
+          <div className="grid gap-3 sm:grid-cols-2">
+            <Field label="名称"><Input className={fieldCls} value={draft.name} disabled={!!editing} onChange={(e) => setDraft({ ...draft, name: e.target.value })} /></Field>
+            <Field label="显示名"><Input className={fieldCls} value={draft.label} onChange={(e) => setDraft({ ...draft, label: e.target.value })} /></Field>
+            <Field label="Base URL"><Input className={fieldCls} value={draft.base_url} onChange={(e) => setDraft({ ...draft, base_url: e.target.value })} placeholder="https://api.xxx.com/v1" /></Field>
+            <Field label="协议">
+              <NativeSelect fullWidth>
+                <NativeSelect.Trigger value={draft.protocol} onChange={(e) => setDraft({ ...draft, protocol: e.target.value })}>
+                  <NativeSelect.Option value="anthropic">anthropic · /v1/messages（claude 后端）</NativeSelect.Option>
+                  <NativeSelect.Option value="openai">openai · /v1/responses（codex 后端）</NativeSelect.Option>
+                  <NativeSelect.Option value="auto">auto · 双协议</NativeSelect.Option>
+                  <NativeSelect.Indicator />
+                </NativeSelect.Trigger>
+              </NativeSelect>
+            </Field>
+            <Field label="wire API">
+              <NativeSelect fullWidth>
+                <NativeSelect.Trigger value={draft.wire_api} onChange={(e) => setDraft({ ...draft, wire_api: e.target.value })}>
+                  <NativeSelect.Option value="responses">responses（推荐，codex ≥0.135 必选）</NativeSelect.Option>
+                  <NativeSelect.Option value="chat">chat（旧版 codex / 其他兼容端）</NativeSelect.Option>
+                  <NativeSelect.Indicator />
+                </NativeSelect.Trigger>
+              </NativeSelect>
+            </Field>
+            <Field label="默认模型"><Input className={fieldCls} value={draft.model} onChange={(e) => setDraft({ ...draft, model: e.target.value })} /></Field>
+            <Field label="API Key" className="sm:col-span-2">
+              <Input
+                className={fieldCls}
+                type="password"
+                value={draft.api_key}
                 onChange={(e) => setDraft({ ...draft, api_key: e.target.value })}
                 placeholder={editing && st.channels.find((c) => c.name === editing)?.key_tail
                   ? "已配置（尾号" + st.channels.find((c) => c.name === editing)?.key_tail + "），留空保留"
                   : "API Key"}
               />
-            </label>
+            </Field>
           </div>
-          <div className="panel-actions">
-            <button className="ghost" onClick={() => setEditing(null)}>取消</button>
-            <button className="ghost" onClick={() => formChannel && store.send("channel.test", { channel: formChannel, model: draft.model })}>测试连通</button>
-            <button className="ghost" onClick={() => formChannel && store.send("channel.models", { channel: formChannel })}>拉取模型</button>
-            <button className="primary" onClick={save}>保存</button>
+          <div className="flex flex-wrap justify-end gap-2">
+            <Button size="sm" variant="ghost" onPress={() => setEditing(null)}>取消</Button>
+            <Button size="sm" variant="ghost" onPress={() => formChannel && store.send("channel.test", { channel: formChannel, model: draft.model })}>测试连通</Button>
+            <Button size="sm" variant="ghost" onPress={() => formChannel && store.send("channel.models", { channel: formChannel })}>拉取模型</Button>
+            <Button size="sm" variant="primary" onPress={save}>保存</Button>
           </div>
         </div>
       )}
@@ -278,71 +347,79 @@ export function BackendsPanel() {
 
   return (
     <Shell title="后端与网关" onClose={() => store.setModal(null)} wide>
-      <h3 className="group-title">本地 CLI 后端</h3>
-      <div className="form-grid">
-        <label>claude CLI 路径<input value={claudeBin} onChange={(e) => setClaudeBin(e.target.value)} placeholder="/usr/local/bin/claude" /></label>
-        <label>codex CLI 路径<input value={codexBin} onChange={(e) => setCodexBin(e.target.value)} placeholder="codex" /></label>
-        <label>codebuddy CLI 路径<input value={codebuddyBin} onChange={(e) => setCodebuddyBin(e.target.value)} placeholder="codebuddy" /></label>
-        <label>默认后端
-          <select value={defaultBackend} onChange={(e) => setDefaultBackend(e.target.value as Backend)}>
-            <option value="claude">claude</option>
-            <option value="codex">codex</option>
-            <option value="codebuddy">codebuddy</option>
-            <option value="openclaw">openclaw</option>
-          </select>
-        </label>
+      <h3 className="text-[13px] font-semibold tracking-tight">本地 CLI 后端</h3>
+      <div className="grid gap-3 sm:grid-cols-2">
+        <Field label="claude CLI 路径"><Input className={fieldCls} value={claudeBin} onChange={(e) => setClaudeBin(e.target.value)} placeholder="/usr/local/bin/claude" /></Field>
+        <Field label="codex CLI 路径"><Input className={fieldCls} value={codexBin} onChange={(e) => setCodexBin(e.target.value)} placeholder="codex" /></Field>
+        <Field label="codebuddy CLI 路径"><Input className={fieldCls} value={codebuddyBin} onChange={(e) => setCodebuddyBin(e.target.value)} placeholder="codebuddy" /></Field>
+        <Field label="默认后端">
+          <NativeSelect fullWidth>
+            <NativeSelect.Trigger value={defaultBackend} onChange={(e) => setDefaultBackend(e.target.value as Backend)}>
+              <NativeSelect.Option value="claude">claude</NativeSelect.Option>
+              <NativeSelect.Option value="codex">codex</NativeSelect.Option>
+              <NativeSelect.Option value="codebuddy">codebuddy</NativeSelect.Option>
+              <NativeSelect.Option value="openclaw">openclaw</NativeSelect.Option>
+              <NativeSelect.Indicator />
+            </NativeSelect.Trigger>
+          </NativeSelect>
+        </Field>
       </div>
-      <div className="panel-actions left">
-        <button className="ghost" onClick={() => store.send("backends.test", { target: "claude" })}>测试 claude</button>
-        <button className="ghost" onClick={() => store.send("backends.test", { target: "codex" })}>测试 codex</button>
-        <button className="ghost" onClick={() => store.send("backends.test", { target: "codebuddy" })}>测试 codebuddy</button>
+      <div className="flex flex-wrap gap-2">
+        <Button size="sm" variant="ghost" onPress={() => store.send("backends.test", { target: "claude" })}>测试 claude</Button>
+        <Button size="sm" variant="ghost" onPress={() => store.send("backends.test", { target: "codex" })}>测试 codex</Button>
+        <Button size="sm" variant="ghost" onPress={() => store.send("backends.test", { target: "codebuddy" })}>测试 codebuddy</Button>
       </div>
 
-      <h3 className="group-title">远程网关（OpenClaw）</h3>
-      <div className="chan-list">
+      <h3 className="text-[13px] font-semibold tracking-tight">远程网关（OpenClaw）</h3>
+      <div className="flex flex-col gap-2">
         {gws.map((g) => (
-          <div className="chan-item" key={g.name}>
-            <div className="grow">
-              <div className="name">{g.name}</div>
-              <div className="detail">
+          <div
+            key={g.name}
+            className="flex flex-wrap items-center gap-1.5 rounded-xl border border-separator bg-surface px-3 py-2.5"
+          >
+            <div className="min-w-0 flex-1">
+              <div className="text-[13px] font-medium">{g.name}</div>
+              <div className="mt-0.5 truncate text-[11.5px] text-muted">
                 {g.url} · agent:{g.agent}
                 {g.token_tail ? " · token…" + g.token_tail : " · 无token"}
               </div>
             </div>
-            <button className="ghost" onClick={() => store.send("backends.test", { target: "openclaw:" + g.name })}>测试</button>
-            <button className="ghost" onClick={() => setGwForm({ ...g, token: "" })}>编辑</button>
-            <button className="ghost chan-del" onClick={() => setGws((prev) => prev.filter((x) => x.name !== g.name))}>删</button>
+            <Button size="sm" variant="ghost" onPress={() => store.send("backends.test", { target: "openclaw:" + g.name })}>测试</Button>
+            <Button size="sm" variant="ghost" onPress={() => setGwForm({ ...g, token: "" })}>编辑</Button>
+            <Button size="sm" variant="danger-soft" onPress={() => setGws((prev) => prev.filter((x) => x.name !== g.name))}>删</Button>
           </div>
         ))}
-        {!gws.length && <div className="panel-tip">还没有网关。</div>}
+        {!gws.length && <div className="text-[12.5px] text-muted">还没有网关。</div>}
       </div>
       {gwForm === null ? (
-        <button className="ghost" onClick={() => setGwForm({ name: "", url: "", agent: "main", token: "" })}>＋ 新增网关</button>
+        <Button size="sm" variant="secondary" className="self-start" onPress={() => setGwForm({ name: "", url: "", agent: "main", token: "" })}>＋ 新增网关</Button>
       ) : (
-        <div className="subform">
-          <div className="form-grid">
-            <label>名称<input value={gwForm.name} disabled={!!gws.find((g) => g.name === gwForm.name)} onChange={(e) => setGwForm({ ...gwForm, name: e.target.value })} placeholder="openclaw" /></label>
-            <label>URL<input value={gwForm.url} onChange={(e) => setGwForm({ ...gwForm, url: e.target.value })} placeholder="ws://host:18789" /></label>
-            <label>Agent<input value={gwForm.agent} onChange={(e) => setGwForm({ ...gwForm, agent: e.target.value })} placeholder="main" /></label>
-            <label>Token
-              <input
-                type="password" value={gwForm.token}
+        <div className="flex flex-col gap-3 rounded-xl border border-separator bg-surface-secondary/60 p-3">
+          <div className="grid gap-3 sm:grid-cols-2">
+            <Field label="名称"><Input className={fieldCls} value={gwForm.name} disabled={!!gws.find((g) => g.name === gwForm.name)} onChange={(e) => setGwForm({ ...gwForm, name: e.target.value })} placeholder="openclaw" /></Field>
+            <Field label="URL"><Input className={fieldCls} value={gwForm.url} onChange={(e) => setGwForm({ ...gwForm, url: e.target.value })} placeholder="ws://host:18789" /></Field>
+            <Field label="Agent"><Input className={fieldCls} value={gwForm.agent} onChange={(e) => setGwForm({ ...gwForm, agent: e.target.value })} placeholder="main" /></Field>
+            <Field label="Token">
+              <Input
+                className={fieldCls}
+                type="password"
+                value={gwForm.token}
                 onChange={(e) => setGwForm({ ...gwForm, token: e.target.value })}
                 placeholder={gwForm.token_tail ? "已配置（尾号" + gwForm.token_tail + "），留空保留" : "Token"}
               />
-            </label>
+            </Field>
           </div>
-          <div className="panel-actions">
-            <button className="ghost" onClick={() => setGwForm(null)}>取消</button>
-            <button className="ghost" onClick={() => gwForm.name.trim() && store.send("backends.test", { target: "openclaw:" + gwForm.name.trim() })}>测试连接</button>
-            <button className="primary" onClick={saveGwForm}>保存网关</button>
+          <div className="flex flex-wrap justify-end gap-2">
+            <Button size="sm" variant="ghost" onPress={() => setGwForm(null)}>取消</Button>
+            <Button size="sm" variant="ghost" onPress={() => gwForm.name.trim() && store.send("backends.test", { target: "openclaw:" + gwForm.name.trim() })}>测试连接</Button>
+            <Button size="sm" variant="primary" onPress={saveGwForm}>保存网关</Button>
           </div>
         </div>
       )}
 
-      <div className="panel-actions">
-        <button className="ghost" onClick={() => store.setModal(null)}>关闭</button>
-        <button className="primary" onClick={saveAll}>保存全部</button>
+      <div className="flex justify-end gap-2 border-t border-separator pt-3">
+        <Button size="sm" variant="ghost" onPress={() => store.setModal(null)}>关闭</Button>
+        <Button size="sm" variant="primary" onPress={saveAll}>保存全部</Button>
       </div>
     </Shell>
   );
@@ -357,17 +434,18 @@ export function RemarkPanel({ sid }: { sid: string }) {
 
   return (
     <Shell title="会话备注" onClose={() => store.setModal(null)}>
-      <p className="panel-tip">备注显示在会话列表里（最长 60 字），不进入模型上下文。</p>
-      <input
+      <p className="text-[12.5px] leading-relaxed text-muted">备注显示在会话列表里（最长 60 字），不进入模型上下文。</p>
+      <Input
+        className={fieldCls}
         value={text}
         maxLength={60}
         onChange={(e) => setText(e.target.value)}
         onKeyDown={(e) => { if (e.key === "Enter") { store.setRemark(sid, text); store.setModal(null); } }}
         placeholder="如：手表专用 / 跑构建的那个"
       />
-      <div className="panel-actions">
-        <button className="ghost" onClick={() => store.setModal(null)}>取消</button>
-        <button className="primary" onClick={() => { store.setRemark(sid, text); store.setModal(null); }}>保存</button>
+      <div className="flex justify-end gap-2">
+        <Button size="sm" variant="ghost" onPress={() => store.setModal(null)}>取消</Button>
+        <Button size="sm" variant="primary" onPress={() => { store.setRemark(sid, text); store.setModal(null); }}>保存</Button>
       </div>
     </Shell>
   );
@@ -387,22 +465,29 @@ export function ProjectPanel({ project }: { project?: Project }) {
   };
   return (
     <Shell title={editing ? "项目设置" : "新建项目"} onClose={() => store.setModal(null)}>
-      <label>名称（留空 = 用目录名）<input value={name} onChange={(e) => setName(e.target.value)} placeholder="PStore" /></label>
-      <label>工作目录（绝对路径，不存在会自动创建；留空 = 默认根目录/名称）
-        <input value={dir} onChange={(e) => setDir(e.target.value)} placeholder={((st.projectsRoot || "") + "/" + (name || "项目名"))} />
-      </label>
-      <div className="panel-hint">默认根目录：{st.projectsRoot || "（未配置 projects_root，需填完整路径）"}</div>
-      <div className="panel-actions">
+      <Field label="名称（留空 = 用目录名）">
+        <Input className={fieldCls} value={name} onChange={(e) => setName(e.target.value)} placeholder="PStore" />
+      </Field>
+      <Field label="工作目录（绝对路径，不存在会自动创建；留空 = 默认根目录/名称）">
+        <Input
+          className={fieldCls}
+          value={dir}
+          onChange={(e) => setDir(e.target.value)}
+          placeholder={((st.projectsRoot || "") + "/" + (name || "项目名"))}
+        />
+      </Field>
+      <div className="text-[11.5px] text-muted">默认根目录：{st.projectsRoot || "（未配置 projects_root，需填完整路径）"}</div>
+      <div className="flex flex-wrap items-center justify-end gap-2">
         {editing && project && (
-          <button className="ghost danger" onClick={() => {
+          <Button size="sm" variant="danger-soft" className="mr-auto" onPress={() => {
             if (confirm("解除项目 " + project.name + "？不会删除磁盘目录，会话归到未分类")) {
               store.deleteProject(project.id);
               store.setModal(null);
             }
-          }}>删除项目</button>
+          }}>删除项目</Button>
         )}
-        <button className="ghost" onClick={() => store.setModal(null)}>取消</button>
-        <button className="primary" onClick={submit}>{editing ? "保存" : "创建"}</button>
+        <Button size="sm" variant="ghost" onPress={() => store.setModal(null)}>取消</Button>
+        <Button size="sm" variant="primary" onPress={submit}>{editing ? "保存" : "创建"}</Button>
       </div>
     </Shell>
   );

@@ -3,40 +3,53 @@
 // kx_log 广播增量（手表的自转/工具行也在这里出现）。发消息走 kx.chat agent
 // 形态，服务端入流水并广播，本端不本地追加——kx_reply 只管 ok/error 清忙。
 import { useEffect, useRef, useState } from "react";
+import { Button } from "@heroui/react";
+import { PromptInput } from "@heroui-pro/react/prompt-input";
 import { store, useStore } from "../store";
 import { md } from "../markdown";
 import type { KxLogEntry } from "../types";
-import { IconSend, IconWatch } from "../icons";
+import { IconWatch } from "../icons";
 
 const QUICK = ["桥现在什么状态？", "有哪些会话？", "检查更新", "渠道体检"];
+
+const selectCls =
+  "h-8 rounded-full border border-border bg-surface px-3 text-[12px] text-foreground outline-none transition-colors hover:border-foreground/25 focus-visible:ring-2 focus-visible:ring-accent/40";
 
 function Entry({ e }: { e: KxLogEntry }) {
   if (e.role === "user") {
     return (
-      <div className="msg user">
-        <div className="msg-body"><div className="bubble">{e.text}</div></div>
+      <div className="cws-rise flex justify-end">
+        <div className="max-w-[85%] rounded-2xl rounded-br-md bg-accent/12 px-4 py-2.5 text-[14.5px] leading-relaxed">
+          {e.text}
+        </div>
       </div>
     );
   }
   if (e.role === "kx") {
     return (
-      <div className="msg assistant">
-        <div className="avatar kx-ava"><IconWatch size={13} /></div>
-        <div className="bubble md" dangerouslySetInnerHTML={{ __html: md(e.text) }} />
+      <div className="cws-rise flex items-start gap-2.5">
+        <div className="mt-0.5 grid size-6 shrink-0 place-items-center rounded-full bg-accent/15 text-accent">
+          <IconWatch size={13} />
+        </div>
+        <div className="md min-w-0 flex-1" dangerouslySetInnerHTML={{ __html: md(e.text) }} />
       </div>
     );
   }
   if (e.role === "tool") {
     return (
-      <div className="tool-group">
-        <div className="tool-line"><span className="t-brief kx-tool-text">{e.text}</span></div>
+      <div className="border-l-2 border-border pl-2.5 font-mono text-[12px] leading-relaxed text-muted">
+        {e.text}
       </div>
     );
   }
   if (e.role === "trigger") {
-    return <div className="kx-trig" title={e.prompt || undefined}>{e.text}</div>;
+    return (
+      <div className="kx-trig text-[11.5px] text-muted" title={e.prompt || undefined}>
+        {e.text}
+      </div>
+    );
   }
-  return <div className="sys">{e.text}</div>;
+  return <div className="text-center text-[11.5px] text-muted">{e.text}</div>;
 }
 
 export default function KxView() {
@@ -75,29 +88,44 @@ export default function KxView() {
 
   return (
     <>
-      <div className="scroll" ref={boxRef} onScroll={onScroll}>
-        <div className="messages kx-messages">
+      <div className="cws-scroll min-h-0 flex-1 overflow-y-auto px-3 sm:px-5" ref={boxRef} onScroll={onScroll}>
+        <div className="mx-auto flex max-w-[820px] flex-col gap-4 py-5">
           {st.kxLog.length === 0 ? (
-            <div className="empty kx-empty">
-              <div className="empty-kicker">KX · AUTO OPS</div>
-              <h1>卡西</h1>
-              <p>桥的自动管理助手——查状态、开会话、测渠道、拉更新，<br />说一句话，剩下的交给它。</p>
+            <div className="flex flex-col items-center px-4 pt-[12vh] text-center">
+              <div className="mb-3 text-[11px] uppercase tracking-[0.35em] text-muted">KX · AUTO OPS</div>
+              <h1 className="mb-4 font-serif text-[clamp(26px,5vw,34px)] font-semibold tracking-tight">卡西</h1>
+              <p className="text-[13.5px] leading-loose text-muted">
+                桥的自动管理助手——查状态、开会话、测渠道、拉更新，<br />说一句话，剩下的交给它。
+              </p>
             </div>
           ) : null}
           {st.kxLog.map((e, i) => <Entry key={e.eid || "i" + i} e={e} />)}
           {busy ? (
-            <div className="thinking kx-busy">
-              <span className="dots"><i /><i /><i /></span>
+            <div className="flex items-center gap-2 px-1 text-[12.5px] text-muted">
+              <span className="flex items-center gap-1">
+                <i className="cws-dot size-1 rounded-full bg-muted" />
+                <i className="cws-dot size-1 rounded-full bg-muted" style={{ animationDelay: ".2s" }} />
+                <i className="cws-dot size-1 rounded-full bg-muted" style={{ animationDelay: ".4s" }} />
+              </span>
               卡西执行中…
             </div>
           ) : null}
         </div>
       </div>
 
-      <div className="composer-wrap kx-compose">
-        <div className="kx-bar">
+      <div
+        className="px-3 pb-3 pt-1 sm:px-5"
+        onKeyDownCapture={(e) => {
+          // PromptInput 自带 Enter → onSubmit，且不判输入法组合态；
+          // 组合期的回车要截住，否则中文候选确认的这次回车会直接发出去。
+          if (e.key === "Enter" && (e.nativeEvent.isComposing || e.keyCode === 229)) {
+            e.stopPropagation();
+          }
+        }}
+      >
+        <div className="mb-2 flex flex-wrap items-center gap-1.5">
           <select
-            className="ctrl kx-ctrl"
+            className={selectCls}
             value={channel}
             onChange={(e) => {
               setChannel(e.target.value);
@@ -109,40 +137,52 @@ export default function KxView() {
             {st.channels.map((c) => <option key={c.name} value={c.name}>{c.label || c.name}</option>)}
           </select>
           <input
-            className="ctrl kx-ctrl kx-model"
+            className={selectCls + " min-w-0 flex-1 sm:flex-none"}
             value={model}
             onChange={(e) => setModel(e.target.value)}
             placeholder="模型（留空 = 渠道默认）"
           />
-          <div className="kx-quick">
+          <div className="flex flex-wrap gap-1.5 sm:ml-auto">
             {QUICK.map((q) => (
-              <button key={q} className="chip" disabled={busy} onClick={() => void call(q)}>{q}</button>
+              <Button key={q} size="sm" variant="secondary" isDisabled={busy} onPress={() => void call(q)}>
+                {q}
+              </Button>
             ))}
           </div>
         </div>
-        <div className="composer">
-          <textarea
-            rows={1}
-            value={input}
-            placeholder={busy ? "卡西执行中…" : "对卡西说：查状态 / 开个会话 / 测渠道 / 检查更新…"}
-            disabled={busy}
-            onChange={(e) => setInput(e.target.value)}
-            onKeyDown={(e) => {
-              if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing) {
-                e.preventDefault();
-                void call(input);
-              }
-            }}
-          />
-          <button className="send" disabled={busy || !input.trim()} title="发送" onClick={() => void call(input)}>
-            <IconSend size={17} />
-          </button>
-        </div>
-        <div className="hint">
-          {st.connected
-            ? "流水与手表端同步 · 卡西在服务端执行桥管理工具，破坏性操作它会先确认"
-            : "连接已断开，正在重连…"}
-        </div>
+
+        <PromptInput
+          value={input}
+          onValueChange={setInput}
+          onSubmit={() => void call(input)}
+          status={busy ? "submitted" : "ready"}
+          isDisabled={busy}
+          layout="stacked"
+          maxHeight={180}
+        >
+          <PromptInput.Shell>
+            <PromptInput.Content>
+              <PromptInput.TextArea
+                placeholder={busy ? "卡西执行中…" : "对卡西说：查状态 / 开个会话 / 测渠道 / 检查更新…"}
+              />
+            </PromptInput.Content>
+            <PromptInput.Toolbar>
+              <PromptInput.ToolbarStart>
+                <span className="text-[11.5px] text-muted">卡西</span>
+              </PromptInput.ToolbarStart>
+              <PromptInput.ToolbarEnd>
+                <PromptInput.Send />
+              </PromptInput.ToolbarEnd>
+            </PromptInput.Toolbar>
+          </PromptInput.Shell>
+          <PromptInput.Footer>
+            <span className="text-[11.5px] text-muted">
+              {st.connected
+                ? "流水与手表端同步 · 卡西在服务端执行桥管理工具，破坏性操作它会先确认"
+                : "连接已断开，正在重连…"}
+            </span>
+          </PromptInput.Footer>
+        </PromptInput>
       </div>
     </>
   );
