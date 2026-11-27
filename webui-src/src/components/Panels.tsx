@@ -1,12 +1,11 @@
 // Panels.tsx —— 模态面板：新建会话 / 渠道管理 / 后端与网关 / 会话备注 / 项目。
-// HeroUI Card + Button + Input + NativeSelect 承载。
+// 统一走 HeroUI Modal（焦点陷阱、Esc、点遮罩关闭由组件负责），内容用 Button + Input + NativeSelect。
 import { useEffect, useState } from "react";
 import type { ReactNode } from "react";
-import { Button, Card, Chip, Input } from "@heroui/react";
+import { Button, Chip, Input, Modal } from "@heroui/react";
 import { NativeSelect } from "@heroui-pro/react/native-select";
 import { AGENT_OPTIONS, PERM_OPTIONS, store, useStore } from "../store";
 import type { Backend, Channel, Project } from "../types";
-import { IconX } from "../icons";
 
 const fieldCls = "h-9 w-full text-[13px]";
 
@@ -25,22 +24,19 @@ export function Shell({ title, onClose, children, wide }: {
   title: string; onClose: () => void; children: ReactNode; wide?: boolean;
 }) {
   return (
-    <div
-      className="cws-scroll fixed inset-0 z-40 flex items-start justify-center overflow-y-auto bg-foreground/35 p-3 backdrop-blur-[2px]"
-      onMouseDown={(e) => { if (e.target === e.currentTarget) onClose(); }}
-    >
-      <Card className={"mt-[6vh] mb-6 w-full " + (wide ? "max-w-[780px]" : "max-w-[560px]")}>
-        <Card.Content className="flex flex-col gap-3.5 p-5">
-          <div className="flex items-center justify-between gap-3">
-            <h2 className="text-[16px] font-semibold tracking-tight">{title}</h2>
-            <Button isIconOnly size="sm" variant="ghost" aria-label="关闭" className="text-muted" onPress={onClose}>
-              <IconX size={16} />
-            </Button>
-          </div>
-          {children}
-        </Card.Content>
-      </Card>
-    </div>
+    <Modal isOpen onOpenChange={(open) => { if (!open) onClose(); }}>
+      <Modal.Backdrop isDismissable>
+        <Modal.Container placement="top" scroll="inside" size={wide ? "lg" : "md"}>
+          <Modal.Dialog className={"mt-[6vh] " + (wide ? "max-w-[min(780px,calc(100vw-24px))]" : "max-w-[min(560px,calc(100vw-24px))]")}>
+            <Modal.CloseTrigger className="text-muted" />
+            <Modal.Header className="pe-8">
+              <Modal.Heading className="text-[16px] font-semibold tracking-tight">{title}</Modal.Heading>
+            </Modal.Header>
+            <Modal.Body className="flex flex-col gap-3.5">{children}</Modal.Body>
+          </Modal.Dialog>
+        </Modal.Container>
+      </Modal.Backdrop>
+    </Modal>
   );
 }
 

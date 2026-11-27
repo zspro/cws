@@ -1,13 +1,14 @@
 // App.tsx —— 壳：启动画面 / 登录 / 主布局 / 模态路由。
 // 布局与视觉语言用 HeroUI + Tailwind 重写，功能对齐 cws 桥协议。
 import { useEffect, useState } from "react";
-import { Button, Card, Input } from "@heroui/react";
+import { Button, Card, Input, Toast } from "@heroui/react";
+import { Sidebar } from "@heroui-pro/react/sidebar";
+import { EmptyState } from "@heroui-pro/react/empty-state";
 import { store, useStore } from "./store";
-import Sidebar from "./components/Sidebar";
+import { DeskSidebar, MobileSidebar } from "./components/Sidebar";
 import ChatHead from "./components/ChatHead";
 import ChatView from "./components/ChatView";
 import Composer from "./components/Composer";
-import Toasts from "./components/Toasts";
 import { BackendsPanel, ChannelsPanel, NewSessionPanel, ProjectPanel, RemarkPanel } from "./components/Panels";
 import KxView from "./components/KxView";
 import TermView from "./components/TermView";
@@ -72,40 +73,23 @@ function Login() {
 
 function Main() {
   const st = useStore();
-  const [drawer, setDrawer] = useState(false);
-  const [collapsed, setCollapsed] = useState(() => localStorage.getItem("cws_sidebar") === "collapsed");
-
-  const toggleNav = () => {
-    // 与 Tailwind 的 md（768px）对齐：max-md 区间走抽屉，其余折叠侧栏
-    if (window.matchMedia("(max-width: 767px)").matches) setDrawer((v) => !v);
-    else {
-      setCollapsed((v) => {
-        localStorage.setItem("cws_sidebar", v ? "open" : "collapsed");
-        return !v;
-      });
-    }
-  };
+  const [open, setOpen] = useState(() => localStorage.getItem("cws_sidebar") !== "collapsed");
 
   return (
-    <div className="flex h-dvh w-full overflow-hidden bg-background text-foreground">
-      {drawer ? (
-        <div
-          className="fixed inset-0 z-[35] bg-foreground/35 md:hidden"
-          onClick={() => setDrawer(false)}
-        />
-      ) : null}
-      <div
-        className={
-          "z-40 shrink-0 overflow-hidden bg-surface-secondary transition-[transform,width] duration-300 "
-          + "max-md:fixed max-md:inset-y-0 max-md:left-0 max-md:w-[min(320px,86vw)] max-md:shadow-overlay "
-          + (drawer ? "max-md:translate-x-0" : "max-md:-translate-x-full")
-          + (collapsed ? " md:w-0" : " md:w-[250px]")
-        }
-      >
-        <Sidebar onNavigate={() => setDrawer(false)} />
-      </div>
-      <div className="flex min-w-0 flex-1 flex-col">
-        <ChatHead onNav={toggleNav} />
+    <Sidebar.Provider
+      open={open}
+      onOpenChange={(v) => {
+        setOpen(v);
+        localStorage.setItem("cws_sidebar", v ? "open" : "collapsed");
+      }}
+      collapsible="offcanvas"
+      toggleShortcut={false}
+      className="h-dvh w-full overflow-hidden bg-background text-foreground"
+    >
+      <DeskSidebar />
+      <MobileSidebar />
+      <Sidebar.Main className="h-dvh min-h-0 overflow-hidden">
+        <ChatHead />
         {st.view === "kx" ? (
           <KxView />
         ) : st.current ? (
@@ -119,22 +103,27 @@ function Main() {
           )
         ) : (
           <div className="cws-scroll flex-1 overflow-y-auto">
-            <div className="mx-auto flex max-w-xl flex-col items-center px-6 pt-[18vh] text-center">
-              <div className="mb-4 text-[11px] uppercase tracking-[0.35em] text-muted">CWS CONSOLE</div>
-              <h1 className="mb-5 font-serif text-[clamp(26px,5vw,38px)] font-semibold tracking-tight">
-                今天聊点什么？
-              </h1>
-              <p className="mb-7 text-[13.5px] leading-relaxed text-muted">
-                claude / codex / codebuddy / codebuddy-tui / openclaw 五后端 · 权限审批 · 渠道统一管理
-              </p>
-              <Button variant="primary" onPress={() => store.setModal("new")}>
-                ＋ 新建会话
-              </Button>
+            <div className="mx-auto w-full max-w-xl px-6 pt-[16vh]">
+              <EmptyState>
+                <EmptyState.Header>
+                  <EmptyState.Title className="font-serif text-[clamp(26px,5vw,38px)] font-semibold tracking-tight">
+                    今天聊点什么？
+                  </EmptyState.Title>
+                  <EmptyState.Description className="text-[13.5px] leading-relaxed">
+                    claude / codex / codebuddy / codebuddy-tui / openclaw 五后端 · 权限审批 · 渠道统一管理
+                  </EmptyState.Description>
+                </EmptyState.Header>
+                <EmptyState.Content>
+                  <Button variant="primary" onPress={() => store.setModal("new")}>
+                    ＋ 新建会话
+                  </Button>
+                </EmptyState.Content>
+              </EmptyState>
             </div>
           </div>
         )}
-      </div>
-    </div>
+      </Sidebar.Main>
+    </Sidebar.Provider>
   );
 }
 
@@ -165,7 +154,7 @@ export default function App() {
         if (m.kind === "project") return <ProjectPanel project={m.project} />;
         return null;
       })()}
-      <Toasts />
+      <Toast.Provider placement="bottom end" maxVisibleToasts={3} />
     </>
   );
 }

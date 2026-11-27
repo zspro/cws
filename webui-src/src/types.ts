@@ -136,12 +136,6 @@ export interface SessionState {
   asked: Set<string>;
 }
 
-export interface Toast {
-  id: number;
-  text: string;
-  kind: "" | "ok" | "err";
-}
-
 /** 项目 = 一个工作目录，可挂多个会话（各自 sid、共享 cwd） */
 export interface Project {
   id: string;
@@ -201,7 +195,6 @@ export interface AppState {
   /** 默认项目根目录（config.json 的 projects_root，可空） */
   projectsRoot: string;
   modal: ModalState;
-  toasts: Toast[];
   update: UpdateState;
   /** 卡西统一流水：启动拉 kx.history 全量，之后吃 kx_log 广播增量 */
   kxLog: KxLogEntry[];

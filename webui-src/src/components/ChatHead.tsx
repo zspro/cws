@@ -1,12 +1,14 @@
-// ChatHead.tsx —— 单排顶栏：汉堡 / 标题 / 停止·终端·齿轮·删除 / 新建。
+// ChatHead.tsx —— 单排顶栏（Pro Navbar）：侧栏开关 / 标题 / 停止·终端·齿轮·删除 / 新建。
 // 卡西管理台视图时标题固定为"卡西"；会话视图同旧（设置卡收在齿轮里）。
 import { useEffect, useState } from "react";
 import { Button, Input, Label, Popover } from "@heroui/react";
+import { Navbar } from "@heroui-pro/react/navbar";
 import { NativeSelect } from "@heroui-pro/react/native-select";
+import { Sidebar } from "@heroui-pro/react/sidebar";
 import { AGENT_OPTIONS, PERM_OPTIONS, store, useStore } from "../store";
-import { IconGear, IconMenu, IconPlus, IconStop, IconTerminal, IconTrash, IconWatch } from "../icons";
+import { IconGear, IconPlus, IconStop, IconTerminal, IconTrash, IconWatch } from "../icons";
 
-export default function ChatHead({ onNav }: { onNav: () => void }) {
+export default function ChatHead() {
   const st = useStore();
   const inKx = st.view === "kx";
   const s = st.current ? st.sessions.get(st.current) : null;
@@ -25,10 +27,10 @@ export default function ChatHead({ onNav }: { onNav: () => void }) {
     : "";
 
   return (
-    <div className="relative flex shrink-0 items-center gap-2.5 border-b border-separator px-3 py-2.5 sm:px-6">
-      <Button isIconOnly size="sm" variant="ghost" aria-label="切换侧栏" className="text-muted" onPress={onNav}>
-        <IconMenu size={17} />
-      </Button>
+    <Navbar height="2.875rem" maxWidth="full" className="shrink-0">
+      <Navbar.Header className="border-b border-separator px-3 sm:px-6">
+      <Navbar.Content className="w-full min-w-0 gap-2.5">
+        <Sidebar.Trigger aria-label="切换侧栏" className="text-muted" />
 
       {inKx ? (
         <div className="flex min-w-0 flex-col">
@@ -83,7 +85,7 @@ export default function ChatHead({ onNav }: { onNav: () => void }) {
               <Popover.Content placement="bottom end" className="w-[min(520px,calc(100vw-24px))]">
                 <Popover.Dialog className="flex flex-col gap-3">
                   <div className="truncate text-[11.5px] text-muted">{meta}</div>
-                  <div className="grid gap-3 sm:grid-cols-3">
+                  <div className={"grid gap-3 " + (cb ? "sm:grid-cols-2" : "")}>
                     <NativeSelect fullWidth>
                       <Label className="text-[11px] text-muted">权限模式</Label>
                       <NativeSelect.Trigger
@@ -108,27 +110,27 @@ export default function ChatHead({ onNav }: { onNav: () => void }) {
                         </NativeSelect.Trigger>
                       </NativeSelect>
                     )}
-                    <div className="flex flex-col gap-1.5 sm:col-span-1">
-                      <Label className="text-[11px] text-muted">模型</Label>
-                      <div className="flex items-center gap-1.5">
-                        <Input
-                          className="h-9.5 text-[12.5px]"
-                          placeholder={cb && codebuddyModels.length ? "选择或输入模型" : "模型"}
-                          title={model || "模型"}
-                          value={model}
-                          onChange={(e) => setModel(e.target.value)}
-                          onKeyDown={(e) => { if (e.key === "Enter") store.applyModel(info.session_id, "", model); }}
-                          list="codebuddy-models-head"
-                        />
-                        <Button size="sm" variant="secondary" onPress={() => store.applyModel(info.session_id, "", model)}>
-                          应用
-                        </Button>
-                        {cb && codebuddyModels.length > 0 && (
-                          <datalist id="codebuddy-models-head">
-                            {codebuddyModels.map((m) => <option key={m} value={m} />)}
-                          </datalist>
-                        )}
-                      </div>
+                  </div>
+                  <div className="flex flex-col gap-1.5">
+                    <Label className="text-[11px] text-muted">模型</Label>
+                    <div className="flex min-w-0 items-center gap-1.5">
+                      <Input
+                        className="h-9.5 min-w-0 flex-1 text-[12.5px]"
+                        placeholder={cb && codebuddyModels.length ? "选择或输入模型" : "模型"}
+                        title={model || "模型"}
+                        value={model}
+                        onChange={(e) => setModel(e.target.value)}
+                        onKeyDown={(e) => { if (e.key === "Enter") store.applyModel(info.session_id, "", model); }}
+                        list="codebuddy-models-head"
+                      />
+                      <Button size="sm" variant="secondary" onPress={() => store.applyModel(info.session_id, "", model)}>
+                        应用
+                      </Button>
+                      {cb && codebuddyModels.length > 0 && (
+                        <datalist id="codebuddy-models-head">
+                          {codebuddyModels.map((m) => <option key={m} value={m} />)}
+                        </datalist>
+                      )}
                     </div>
                   </div>
                   <div className="text-[11px] leading-relaxed text-muted">
@@ -165,6 +167,8 @@ export default function ChatHead({ onNav }: { onNav: () => void }) {
           <IconPlus size={14} /> 新建
         </Button>
       </div>
-    </div>
+      </Navbar.Content>
+      </Navbar.Header>
+    </Navbar>
   );
 }

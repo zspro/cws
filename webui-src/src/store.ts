@@ -3,10 +3,11 @@
 // new:echo 创建即打开、applied:false 提示等），并补全后台会话消息留存。
 
 import { useSyncExternalStore } from "react";
+import { toast } from "@heroui/react";
 import { Api, type Frame } from "./api";
 import type {
   AppState, AskFrame, Backend, Channel, ImgAttachment, KxLogEntry, ModalState,
-  SessionInfo, SessionState, Toast, UpdateState,
+  SessionInfo, SessionState, UpdateState,
 } from "./types";
 
 export const PERM_OPTIONS: Record<Backend, [string, string][]> = {
@@ -58,13 +59,11 @@ class Store {
     models: [],
     projectsRoot: "",
     modal: null,
-    toasts: [],
     update: this.update,
     kxLog: [],
   };
 
   api: Api | null = null;
-  private toastSeq = 0;
   /** sid -> last mid（跨刷新持久化，键名与旧版一致以继承水位） */
   private marks: Record<string, string> = {};
   /** sid -> Set(mid)，本页面生命周期内去重 */
@@ -89,14 +88,12 @@ class Store {
   }
 
   // ---------- 基础工具 ----------
-  toast(text: string, kind: Toast["kind"] = "") {
-    const id = ++this.toastSeq;
-    this.state.toasts = [...this.state.toasts, { id, text, kind }];
-    this.touch();
-    setTimeout(() => {
-      this.state.toasts = this.state.toasts.filter((t) => t.id !== id);
-      this.touch();
-    }, 5200);
+  /** 通知走 HeroUI 全局队列（Toast.Provider 挂在 App 根部） */
+  toast(text: string, kind: "" | "ok" | "err" = "") {
+    const opts = { timeout: 5200 };
+    if (kind === "ok") toast.success(text, opts);
+    else if (kind === "err") toast.danger(text, opts);
+    else toast(text, opts);
   }
 
   sess(sid: string): SessionState {

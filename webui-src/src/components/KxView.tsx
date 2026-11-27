@@ -4,6 +4,10 @@
 // 形态，服务端入流水并广播，本端不本地追加——kx_reply 只管 ok/error 清忙。
 import { useEffect, useRef, useState } from "react";
 import { Button } from "@heroui/react";
+import { ChatMessage } from "@heroui-pro/react/chat-message";
+import { ChatTool } from "@heroui-pro/react/chat-tool";
+import { EmptyState } from "@heroui-pro/react/empty-state";
+import { ModelSelector, type ModelSelectorModel } from "@heroui-pro/react/model-selector";
 import { PromptInput } from "@heroui-pro/react/prompt-input";
 import { store, useStore } from "../store";
 import { md } from "../markdown";
@@ -12,33 +16,50 @@ import { IconWatch } from "../icons";
 
 const QUICK = ["桥现在什么状态？", "有哪些会话？", "检查更新", "渠道体检"];
 
-const selectCls =
-  "h-8 rounded-full border border-border bg-surface px-3 text-[12px] text-foreground outline-none transition-colors hover:border-foreground/25 focus-visible:ring-2 focus-visible:ring-accent/40";
+/** 「服务端默认渠道」哨兵 id */
+const DEFAULT_MODEL_ID = "\u0001";
+
+/** 「工具：摘要」拆名称与摘要 */
+function splitTool(text: string): { name: string; brief: string } {
+  const i = text.indexOf("：");
+  return i < 0 ? { name: text, brief: "" } : { name: text.slice(0, i), brief: text.slice(i + 1) };
+}
 
 function Entry({ e }: { e: KxLogEntry }) {
   if (e.role === "user") {
     return (
       <div className="cws-rise flex justify-end">
-        <div className="max-w-[85%] rounded-2xl rounded-br-md bg-accent/12 px-4 py-2.5 text-[14.5px] leading-relaxed">
-          {e.text}
-        </div>
+        <ChatMessage.User className="w-full">
+          <ChatMessage.Bubble className="max-w-[85%]">
+            <ChatMessage.Content className="whitespace-pre-wrap">{e.text}</ChatMessage.Content>
+          </ChatMessage.Bubble>
+        </ChatMessage.User>
       </div>
     );
   }
   if (e.role === "kx") {
     return (
-      <div className="cws-rise flex items-start gap-2.5">
-        <div className="mt-0.5 grid size-6 shrink-0 place-items-center rounded-full bg-accent/15 text-accent">
-          <IconWatch size={13} />
-        </div>
-        <div className="md min-w-0 flex-1" dangerouslySetInnerHTML={{ __html: md(e.text) }} />
-      </div>
+      <ChatMessage.Assistant className="cws-rise">
+        <ChatMessage.Avatar alt="卡西" fallback="卡" className="bg-accent/15 text-accent" />
+        <ChatMessage.Body>
+          <ChatMessage.Content>
+            <div className="md" dangerouslySetInnerHTML={{ __html: md(e.text) }} />
+          </ChatMessage.Content>
+        </ChatMessage.Body>
+      </ChatMessage.Assistant>
     );
   }
   if (e.role === "tool") {
+    const { name, brief } = splitTool(e.text);
     return (
-      <div className="border-l-2 border-border pl-2.5 font-mono text-[12px] leading-relaxed text-muted">
-        {e.text}
+      <div className="ml-8">
+        <ChatTool state="output-available" toolName={name}>
+          <ChatTool.Trigger>
+            <ChatTool.StatusIcon />
+            <span className="shrink-0 font-medium text-foreground/80">{name}</span>
+            {brief ? <span className="min-w-0 truncate font-mono text-[11.5px]" title={brief}>{brief}</span> : null}
+          </ChatTool.Trigger>
+        </ChatTool>
       </div>
     );
   }
@@ -72,10 +93,24 @@ export default function KxView() {
     if (el && stickRef.current) el.scrollTop = el.scrollHeight;
   });
 
+  /** 渠道 + 模型统一用 ModelSelector 呈现：每个渠道一组，首项 = 渠道默认模型 */
+  const models: ModelSelectorModel[] = [
+    { id: DEFAULT_MODEL_ID, name: "服务端默认渠道", shortName: "服务端默认", provider: "默认" },
+  ];
+  for (const c of st.channels) {
+    const group = c.label || c.name;
+    models.push({ id: c.name + "\u0001", name: "渠道默认模型", shortName: "渠道默认", provider: group });
+    const seen = new Set<string>();
+    for (const m of [c.model, ...(c.models || [])]) {
+      if (!m || seen.has(m)) continue;
+      seen.add(m);
+      models.push({ id: c.name + "\u0001" + m, name: m, shortName: m, provider: group });
+    }
+  }
+
   const call = async (text: string) => {
     const t = text.trim();
-    if (!t || busy) return;
-    setInput("");
+    if (!t || busy) return;    setInput("");
     setBusy(true);
     const r = await store.kxCall({
       agent: true, text: t,
@@ -91,13 +126,15 @@ export default function KxView() {
       <div className="cws-scroll min-h-0 flex-1 overflow-y-auto px-3 sm:px-5" ref={boxRef} onScroll={onScroll}>
         <div className="mx-auto flex max-w-[820px] flex-col gap-4 py-5">
           {st.kxLog.length === 0 ? (
-            <div className="flex flex-col items-center px-4 pt-[12vh] text-center">
-              <div className="mb-3 text-[11px] uppercase tracking-[0.35em] text-muted">KX · AUTO OPS</div>
-              <h1 className="mb-4 font-serif text-[clamp(26px,5vw,34px)] font-semibold tracking-tight">卡西</h1>
-              <p className="text-[13.5px] leading-loose text-muted">
-                桥的自动管理助手——查状态、开会话、测渠道、拉更新，<br />说一句话，剩下的交给它。
-              </p>
-            </div>
+            <EmptyState className="pt-[12vh]">
+              <EmptyState.Header>
+                <EmptyState.Media variant="icon"><IconWatch size={20} /></EmptyState.Media>
+                <EmptyState.Title className="font-serif text-[clamp(24px,5vw,32px)]">卡西</EmptyState.Title>
+                <EmptyState.Description className="leading-loose">
+                  桥的自动管理助手——查状态、开会话、测渠道、拉更新，说一句话，剩下的交给它。
+                </EmptyState.Description>
+              </EmptyState.Header>
+            </EmptyState>
           ) : null}
           {st.kxLog.map((e, i) => <Entry key={e.eid || "i" + i} e={e} />)}
           {busy ? (
@@ -124,24 +161,26 @@ export default function KxView() {
         }}
       >
         <div className="mb-2 flex flex-wrap items-center gap-1.5">
-          <select
-            className={selectCls}
-            value={channel}
-            onChange={(e) => {
-              setChannel(e.target.value);
-              setModel(st.channels.find((c) => c.name === e.target.value)?.model || "");
+          <ModelSelector
+            className="text-[12.5px]"
+            labels={{ trigger: "渠道", searchPlaceholder: "搜索渠道或模型", title: "卡西用哪个渠道思考" }}
+            models={models}
+            value={channel ? channel + "\u0001" + model : DEFAULT_MODEL_ID}
+            onChange={(id) => {
+              if (id === DEFAULT_MODEL_ID) { setChannel(""); setModel(""); return; }
+              const [ch, m] = id.split("\u0001");
+              setChannel(ch);
+              setModel(m);
             }}
-            title="卡西用哪个渠道思考"
           >
-            <option value="">（服务端默认渠道）</option>
-            {st.channels.map((c) => <option key={c.name} value={c.name}>{c.label || c.name}</option>)}
-          </select>
-          <input
-            className={selectCls + " min-w-0 flex-1 sm:flex-none"}
-            value={model}
-            onChange={(e) => setModel(e.target.value)}
-            placeholder="模型（留空 = 渠道默认）"
-          />
+            <span className="inline-flex min-w-0" title="卡西用哪个渠道思考">
+              <ModelSelector.Trigger className="max-w-[46vw] sm:max-w-[240px]" />
+            </span>
+            <ModelSelector.Popover>
+              <ModelSelector.Search />
+              <ModelSelector.List title={null} />
+            </ModelSelector.Popover>
+          </ModelSelector>
           <div className="flex flex-wrap gap-1.5 sm:ml-auto">
             {QUICK.map((q) => (
               <Button key={q} size="sm" variant="secondary" isDisabled={busy} onPress={() => void call(q)}>

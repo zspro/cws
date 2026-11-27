@@ -6,6 +6,7 @@ import { Button, Card, Chip, Spinner } from "@heroui/react";
 import { ApprovalCard, type ApprovalCardQuestion } from "@heroui-pro/react/approval-card";
 import { ChatMessage } from "@heroui-pro/react/chat-message";
 import { ChatTool } from "@heroui-pro/react/chat-tool";
+import { EmptyState } from "@heroui-pro/react/empty-state";
 import { store, useStore } from "../store";
 import { md } from "../markdown";
 import ToolDetail, { detailSummary } from "./ToolDetail";
@@ -347,7 +348,13 @@ export default function ChatView() {
   return (
     <div className="cws-scroll min-h-0 flex-1 overflow-y-auto px-4 pt-6 pb-3 sm:px-6" ref={boxRef} onScroll={onScroll}>
       <div className="mx-auto flex w-full max-w-[720px] flex-col gap-4">
-        {quiet && <div className="py-[10vh] text-center text-[13px] text-muted">输入消息开始对话</div>}
+        {quiet && (
+          <EmptyState size="sm" className="py-[10vh]">
+            <EmptyState.Header>
+              <EmptyState.Title className="text-[13px] font-normal text-muted">输入消息开始对话</EmptyState.Title>
+            </EmptyState.Header>
+          </EmptyState>
+        )}
         {blocks.map((b) => {
           if (b.t === "fold") return <FoldLine key={b.key} plan={b.p} open={b.open} onClick={() => toggle(b.p.key)} />;
           if (b.t === "tools") {

@@ -13,6 +13,9 @@
 @import "@heroui-pro/react/css/components/native-select.css";
 @import "@heroui-pro/react/css/components/chat-tool.css";
 @import "@heroui-pro/react/css/components/model-selector.css";
+@import "@heroui-pro/react/css/components/sidebar.css";
+@import "@heroui-pro/react/css/components/navbar.css";
+@import "@heroui-pro/react/css/components/empty-state.css";
 
 @theme {
   --font-sans: "Inter", "Noto Sans SC", -apple-system, "Segoe UI", "PingFang SC",
