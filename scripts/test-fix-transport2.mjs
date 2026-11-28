@@ -1,9 +1,8 @@
 #!/usr/bin/env node
-// 长轮询 ack 重发 / 帧合并 / 未鉴权不收广播 / 排队项跨连接存活 的回归验收。
+// 长轮询 ack 重发 / 帧合并 / 无效凭据拒绝 / 排队项跨连接存活 的回归验收。
 // 用法: node scripts/test-fix-transport2.mjs [--url http://127.0.0.1:18721] [--qurl http://127.0.0.1:18722]
 //   --url  常规隔离服（+ mock-openclaw-gateway）
 //   --qurl max_active_sessions=0 的隔离服（新建会话必排队），不给则跳过 Q 组
-import WebSocket from 'ws';
 
 const argv = process.argv.slice(2);
 const arg = (n, d) => { const i = argv.indexOf('--' + n); return i >= 0 && argv[i + 1] ? argv[i + 1] : d; };
@@ -69,25 +68,13 @@ const echoes = (r) => (r.json.frames || []).map((s) => { try { return JSON.parse
   ok('M1 挂起期间 3 帧合并成一次响应', ['m1', 'm2', 'm3'].every((e) => got.includes(e)), JSON.stringify(got));
 }
 
-// ---- U1 未鉴权 WS（v0.3 无 token 升级）收不到会话广播 ----
+// ---- U1 无有效轮询凭据时不返回任何帧 ----
 {
-  const wsUrl = BASE.replace(/^http/, 'ws') + '/ws';
-  const sniff = new WebSocket(wsUrl);
-  const leaked = [];
-  sniff.on('message', (d) => { try { leaked.push(JSON.parse(d.toString())); } catch { /* skip */ } });
-  await new Promise((r) => sniff.on('open', r));
-  const pid = await openPid(BASE);
-  await up(BASE, pid, { action: 'new_session', params: { backend: 'openclaw' }, echo: 'ns' });
-  let sid = null;
-  for (let i = 0; i < 50 && !sid; i++) {
-    const r = await poll(BASE, pid, 'wait=1');
-    for (const s of r.json.frames || []) { const f = JSON.parse(s); if (f.echo === 'ns' && f.session_id) sid = f.session_id; }
-  }
-  await up(BASE, pid, { action: 'send', params: { session_id: sid, text: '2+3' }, echo: 's' });
-  await wait(2500);
-  const streamed = leaked.filter((f) => ['user_msg', 'delta', 'final', 'cc_msg'].includes(f.post_type));
-  ok('U1 未鉴权连接收不到 user_msg/delta/final', sid && streamed.length === 0, 'leaked=' + streamed.map((f) => f.post_type).join(','));
-  sniff.close();
+  const [missing, invalid] = await Promise.all([
+    http(BASE, 'GET', '/p/poll?wait=0'),
+    poll(BASE, '0'.repeat(32), 'wait=0'),
+  ]);
+  ok('U1 无效凭据 poll 返回 410 且不带帧', [missing, invalid].every((r) => r.status === 410 && !r.json?.frames));
 }
 
 // ---- Q1~Q2 排队：重发同 sid 回 session_queued（不再报 exists）；断线后排队项还在 ----

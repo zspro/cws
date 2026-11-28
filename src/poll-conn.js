@@ -1,9 +1,9 @@
-// PollConn — HTTP 长轮询虚拟连接（笔端传输层弃用 WS 后的替代形态）。
-// 对桥内所有代码（_wsSend / route / onWsClosed / conns 广播）伪装成 ws：
-//   readyState/OPEN 常量、send(str)、_authed、_client；下行帧进内存队列，
+// PollConn — HTTP 长轮询连接。
+// 对桥内所有代码（_wsSend / route / onPollClosed / conns 广播）提供统一的连接接口：
+//   readyState/OPEN 常量、send(str)、_client；下行帧进内存队列，
 // 由笔端 GET /p/poll 拉走（有帧立即返回，无帧挂起等 wait 秒）。
 // 生命周期：/p/open 建 → poll/up 使用 → close（笔端显式、auth 拒绝、空闲
-// 超时回收）→ onWsClosed 走会话 detach，与 WS 断开同一套语义。
+// 超时回收）→ onPollClosed 走会话 detach。
 import crypto from 'node:crypto';
 
 const QUEUE_MAX_FRAMES = 500;      // 单连接下行积压上限（超出断开让笔端重连对账）
@@ -19,7 +19,6 @@ export class PollConn {
     this.isPoll = true;
     this.OPEN = 1;
     this.readyState = 1; // 恒 OPEN：_wsSend 与 _promoteQueue 都按此判断
-    this._authed = true; // /p/open 已验 token，route 的首帧鉴权门直接放行
     this._client = {
       client: info.client || 'pen-poll',
       transport: 'poll',
@@ -39,7 +38,7 @@ export class PollConn {
   send(str) {
     if (this._closed) return;
     if (this._q.length + this._sent.length >= QUEUE_MAX_FRAMES) {
-      // 积压爆仓：清空并断开，笔端重连后 sessions.sync 增量对账（与 WS 断线同路）
+      // 积压爆仓：清空并断开，笔端重连后 sessions.sync 增量对账（走会话 detach）
       this._q.length = 0;
       this._sent.length = 0;
       this.close();
@@ -116,14 +115,14 @@ export class PollConn {
     if (i) this._sent.splice(0, i);
   }
 
-  /** 关闭：兼容 ws.close(code, reason) 签名。close 后 readFrames 把余帧
+  /** 关闭后 readFrames 把余帧
    *  交付完再回 null，笔端处理完最后一批（如 auth_rejected）再重连。 */
   close() {
     if (this._closed) return;
     this._closed = true;
     this.readyState = 3;
     this._wake('close');
-    // 任何关闭路径（含积压爆仓）都通知桥做 detach，相当于 WS 的 close 事件
+    // 任何关闭路径（含积压爆仓）都通知桥做 detach
     if (this.onClose) queueMicrotask(() => this.onClose(this));
   }
 

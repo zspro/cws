@@ -1,17 +1,15 @@
-// cc-bridge (Node) — entry: HTTP static WebUI + /ws upgrade + graceful shutdown.
+// cc-bridge (Node) — entry: HTTP WebUI + long polling + plugin upgrades.
 import http from 'node:http';
 import fs from 'node:fs';
 import path from 'node:path';
 import crypto from 'node:crypto';
-import { WebSocketServer } from 'ws';
 import { Bridge } from './bridge.js';
 import {
-  TOKEN, ONE_TIME_TOKENS, PORT, WEBUI_CFG, persistOneTimeTokens, gatewayByName,
+  TOKEN, PORT, WEBUI_CFG, gatewayByName,
 } from './config.js';
 import { BASE, log, safeEqual, isValidSid } from './util.js';
 
 const bridge = new Bridge();
-const wss = new WebSocketServer({ noServer: true });
 
 /**
  * OpenClaw 媒体代理：/oc-media/<gw>/<direction>/<sess>/<id>/<size>?sig=…
@@ -186,7 +184,7 @@ async function handlePollUp(req, res) {
     return;
   }
   // 收下即回 200，路由在后台按连接串行跑：new_session/send 可能要等 CLI 拉起，
-  // 等完再回会超过笔端 15s 上行超时被当成断线。回包走 poll 下行，与 WS 语义一致
+  // 等完再回会超过笔端 15s 上行超时被当成断线。业务回帧走 poll 下行
   jsonRes(res, 200, { ok: true });
   const routeOne = (f) => bridge.route(conn, f).catch((e) => {
     log('route_err', { err: String(e), via: 'poll' });
@@ -273,7 +271,7 @@ const server = http.createServer((req, res) => {
 
 server.on('upgrade', (req, socket, head) => {
   const url = new URL(req.url || '/', 'http://bridge.local');
-  // 插件 WS 路径注册表（契约 v2）：在 /ws 之前按前缀匹配，命中即交给插件
+  // 插件 WS 路径注册表（契约 v2）：按前缀匹配，命中即交给插件
   // 全权处理（鉴权插件自理，与桥 token 隔离）。/cws-ws 前缀化部署时 nginx
   // 可能原样透传，剥前缀再匹配一次（与上方 oc-media 同手法）。
   const paths = [url.pathname];
@@ -286,39 +284,8 @@ server.on('upgrade', (req, socket, head) => {
       }
     }
   }
-  if (url.pathname !== '/ws') {
-    socket.write('HTTP/1.1 404 Not Found\r\n\r\n');
-    socket.destroy();
-    return;
-  }
-  const token = url.searchParams.get('token') || '';
-  let authorized = false;
-  if (token !== '') {
-    // v0.2 路径（WebUI/QQ/旧笔端）：URL ?token= 升级期鉴权。
-    // 带 token 但错误 → 直接 401，不给帧内试探的余地
-    authorized = safeEqual(token, TOKEN);
-    if (!authorized && ONE_TIME_TOKENS.has(token)) {
-      ONE_TIME_TOKENS.delete(token);
-      persistOneTimeTokens();
-      authorized = true;
-      log('otp_consumed', {});
-    }
-    if (!authorized) {
-      log('auth_fail', {});
-      socket.write('HTTP/1.1 401 Unauthorized\r\n\r\n');
-      socket.destroy();
-      return;
-    }
-  }
-  // v0.3 路径：无 token 升级，连接进来后限时等首帧 auth（bridge.startFrameAuth）。
-  // token 不再出现在 URL → 不进 Cloudflare/nginx 访问日志
-  wss.handleUpgrade(req, socket, head, (ws) => {
-    if (!authorized) bridge.startFrameAuth(ws);
-    wss.emit('connection', ws, req);
-  });
+  socket.end('HTTP/1.1 404 Not Found\r\nConnection: close\r\nContent-Length: 0\r\n\r\n');
 });
-
-wss.on('connection', (ws) => bridge.handleConn(ws));
 
 server.listen(PORT, '0.0.0.0', () => {
   log('start', {
@@ -330,7 +297,6 @@ server.listen(PORT, '0.0.0.0', () => {
 async function shutdown(sig) {
   log('shutdown', { signal: sig });
   await bridge.shutdown();
-  wss.clients.forEach((c) => c.terminate());
   server.close(() => process.exit(0));
   setTimeout(() => process.exit(0), 3000).unref();
 }

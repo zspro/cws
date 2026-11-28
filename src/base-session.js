@@ -399,7 +399,7 @@ export class BaseSession {
     if (broadcast) {
       for (const c of this.bridge.conns) {
         // 未完成首帧鉴权的连接（10s 窗口内）不收广播
-        if (c.readyState === c.OPEN && c._authed !== false) {
+        if (c.readyState === c.OPEN) {
           try {
             c.send(data);
           } catch { /* ignore */ }

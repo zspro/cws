@@ -17,7 +17,7 @@ import {
   persistOneTimeTokens, persistChannels, normalizeBaseUrl, isValidChannelName,
   CLAUDE_BIN, CODEX_BIN, CODEBUDDY_BIN, DEFAULT_BACKEND, GATEWAYS, gatewayByName,
   setClaudeBin, setCodexBin, setCodebuddyBin, setDefaultBackend, setGateways, persistBackends,
-  PLUGINS, SERVER_VERSION, SERVER_CAPS, FRAME_AUTH_TIMEOUT_S, PUBLIC_BASE,
+  PLUGINS, SERVER_VERSION, SERVER_CAPS, PUBLIC_BASE,
 } from './config.js';
 import { BASE, log, now, isValidSid, safeEqual, sleep, briefOf, procAlive } from './util.js';
 
@@ -123,7 +123,7 @@ export class Bridge {
     this.maxQueue = QUEUE_MAX;
     this.reaperTimer = setInterval(() => { this.idleReap().catch(() => {}); }, 60_000);
     // 长轮询连接回收：笔端 90s 没来 poll = 消失，走 closePollConn 的完整
-    // detach（会话 detached、排队项清退），与 WS close 同语义
+    // detach（会话 detached、排队项处理）
     this.pollSweepTimer = setInterval(() => {
       for (const c of [...this.conns]) {
         if (c.isPoll && (c.closed || c.idleFor(90_000))) {
@@ -487,45 +487,7 @@ export class Bridge {
     });
   }
 
-  handleConn(ws) {
-    this.conns.add(ws);
-    if (ws._authed === undefined) ws._authed = true; // v0.2 URL-token 路径：升级期已鉴权
-    log('conn_open', { frame_auth: ws._authed === false });
-    ws.on('message', async (data) => {
-      let frame;
-      try {
-        frame = JSON.parse(data.toString());
-      } catch {
-        await this._wsSend(ws, { post_type: 'error', code: 'bad_json' });
-        return;
-      }
-      await this.route(ws, frame).catch((e) => {
-        log('route_err', { err: String(e) });
-        this._wsSend(ws, { post_type: 'error', code: 'internal', message: String(e) }).catch(() => {});
-      });
-    });
-    ws.on('close', async () => {
-      this.conns.delete(ws);
-      if (ws._authTimer) { clearTimeout(ws._authTimer); ws._authTimer = null; }
-      log('conn_close', {});
-      await this.onWsClosed(ws);
-    });
-  }
-
-  /** v0.3 首帧鉴权：无 token 升级进来的连接，限时等 auth 帧；期间只放行
-   *  auth/ping（ping 回 pong 无数据泄露，保住老心跳路径）；超时 4001 断开。 */
-  startFrameAuth(ws) {
-    ws._authed = false;
-    ws._authTimer = setTimeout(() => {
-      ws._authTimer = null;
-      if (ws._authed === false) {
-        log('auth_timeout', {});
-        try { ws.close(4001, 'auth timeout'); } catch {}
-      }
-    }, FRAME_AUTH_TIMEOUT_S * 1000);
-  }
-
-  /** auth 帧核心（action 路由用）：token/一次性 token 校验。 */
+  /** 桥接令牌校验（/p/open 和 auth 动作用）：token/一次性 token 校验。 */
   authCore(token) {
     const t = String(token || '');
     if (t && safeEqual(t, TOKEN)) return true;
@@ -538,7 +500,7 @@ export class Bridge {
     return false;
   }
 
-  // ---------- HTTP 长轮询传输（笔端弃 WS 后的接入形态，v0.2/v0.3 WS 全保留） ----------
+  // ---------- HTTP 长轮询传输 ----------
   /** /p/open 鉴权通过后建虚拟连接并注册进 conns；下行帧由 PollConn 排队。 */
   openPollConn(info = {}) {
     const conn = new PollConn(info);
@@ -557,8 +519,8 @@ export class Bridge {
     return null;
   }
 
-  /** PollConn 关闭收口（笔端 /p/close、auth 拒绝、空闲回收）：与 WS close
-   *  同一套 detach 语义（会话 detached、排队项清退）。已 closed 但还挂在
+  /** PollConn 关闭收口（笔端 /p/close、auth 拒绝、空闲回收）：在这里统一处理
+   *  会话 detached 和排队项。已 closed 但还挂在
    *  conns 里的（如 auth 拒绝路径只调了 conn.close）也在这里补 detach。 */
   async closePollConn(conn) {
     if (!conn) return;
@@ -567,10 +529,10 @@ export class Bridge {
     if (!this.conns.has(conn)) return;
     this.conns.delete(conn);
     log('poll_close', { id: conn.id, was_open: wasOpen });
-    await this.onWsClosed(conn).catch(() => {});
+    await this.onPollClosed(conn).catch(() => {});
   }
 
-  async onWsClosed(ws) {
+  async onPollClosed(ws) {
     for (const s of this.sessions.values()) {
       if (s.ws === ws && !s.closed) {
         s.detached = true;
@@ -671,16 +633,10 @@ export class Bridge {
     const action = frame.action;
     const params = frame.params || {};
     const echo = frame.echo;
-    // v0.3 首帧鉴权门禁：未鉴权连接只放行 auth/ping（ping 回 pong 无数据泄露），
-    // 其余一律 not_authed 拒答；广播也跳过未鉴权连接（sendWs）
-    if (ws._authed === false && action !== 'auth' && action !== 'ping') {
-      await this._wsSend(ws, { post_type: 'error', code: 'not_authed', echo });
-      return;
-    }
     // 会话定向动作先重绑连接：非广播回帧（permission_ack 等）走 session.ws
     // 单播，若还绑在早已断开的旧连接上，操作者会静默无响应——谁在操作这个
     // 会话，回帧就跟谁（与 takeover 的 s.ws = ws 语义一致）。
-    // 必须在鉴权门之后，且不能绑到已关闭的连接（PollConn 关闭后 _upChain 的积压帧）
+    // /p/open 已完成鉴权，且不能绑到已关闭的连接（PollConn 关闭后 _upChain 的积压帧）
     if (ws && ws.readyState === ws.OPEN && !ws.closed) {
       const sid0 = params.session_id;
       if (typeof sid0 === 'string') {
@@ -693,17 +649,14 @@ export class Bridge {
     }
     switch (action) {
       case 'auth': {
-        // v0.3 首帧鉴权：token 不走 URL（不进访问日志），连接后首帧提交。
-        // 失败回 auth_rejected 并以 4001 断开（客户端 close-code 分支按拒绝令牌处理）
+        // 保留长轮询已有 auth 动作；失败回 auth_rejected 并关闭轮询连接。
         if (this.authCore(params.token)) {
-          ws._authed = true;
-          if (ws._authTimer) { clearTimeout(ws._authTimer); ws._authTimer = null; }
           log('auth_ok', { via: 'frame' });
           await this._wsSend(ws, { post_type: 'auth_ok', echo });
         } else {
           log('auth_fail', { via: 'frame' });
           await this._wsSend(ws, { post_type: 'error', code: 'auth_rejected', echo });
-          try { ws.close(4001, 'auth rejected'); } catch {}
+          try { ws.close(); } catch {}
         }
         break;
       }
@@ -1710,7 +1663,6 @@ export class Bridge {
     }
     if (this._kxEids.size > 4000) this._kxEids = new Set(this.kxlog.map((e) => e.eid));
     for (const c of this.conns) {
-      if (c._authed === false) continue;
       this._wsSend(c, { post_type: 'kx_log', entries: out }).catch(() => {});
     }
     return out;

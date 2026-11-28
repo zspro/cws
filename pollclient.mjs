@@ -1,16 +1,15 @@
 #!/usr/bin/env node
-// cws (Node) acceptance test client — port of wsclient.py + codex scenarios.
-// Usage: node wsclient.mjs [--url ws://127.0.0.1:8642/ws] [--config ./secrets.json]
+// cws (Node) acceptance test client — HTTP long-poll transport.
+// Usage: node pollclient.mjs [--url http://127.0.0.1:8642] [--config ./secrets.json]
 //        [--token HEX] [--scenario all|basic|parallel|bash_deny|askq|stop|misc|codex_basic|codex_stop|openclaw|codebuddy_basic]
 import fs from 'node:fs';
-import WebSocket from 'ws';
 
 const argv = process.argv.slice(2);
 const arg = (name, def) => {
   const i = argv.indexOf('--' + name);
   return i >= 0 && argv[i + 1] ? argv[i + 1] : def;
 };
-const URL = arg('url', 'ws://127.0.0.1:8642/ws');
+const URL = arg('url', 'http://127.0.0.1:8642').replace(/\/+$/, '');
 const CONFIG = arg('config', './secrets.json');
 const SCENARIO = arg('scenario', 'all');
 const TOKEN_ARG = arg('token', null);
@@ -28,41 +27,83 @@ function rec(name, ok, detail = '') {
 
 class Client {
   constructor(url, token) {
-    this.url = url + '?token=' + token;
+    this.url = url;
+    this.token = token;
     this.events = [];
-    this.ws = null;
+    this.pid = null;
     this.nextEcho = 0;
     this.onAsk = null;
+    this.ack = 0;
+    this.up = Promise.resolve();
+    this.abort = new AbortController();
+    this.error = null;
   }
-  connect() {
-    return new Promise((resolve, reject) => {
-      this.ws = new WebSocket(this.url);
-      this.ws.on('open', resolve);
-      this.ws.on('error', reject);
-      this.ws.on('message', (data) => {
-        let ev;
-        try { ev = JSON.parse(data.toString()); } catch { return; }
-        this.events.push(ev);
-        if (ev.post_type === 'ask' && this.onAsk) Promise.resolve(this.onAsk(ev)).catch(() => {});
-      });
+  async connect() {
+    const r = await fetch(this.url + '/p/open', {
+      method: 'POST', headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ token: this.token, client: 'pollclient' }),
+      signal: AbortSignal.timeout(5000),
     });
+    if (!r.ok) {
+      await r.body?.cancel();
+      throw new Error('poll open: HTTP ' + r.status);
+    }
+    this.pid = (await r.json()).pid;
+    if (!this.pid) throw new Error('poll open: missing pid');
+    this.loop().catch((e) => { if (!this.abort.signal.aborted) this.error = e; });
+  }
+  async loop() {
+    while (!this.abort.signal.aborted) {
+      const r = await fetch(this.url + '/p/poll?wait=2&ack=' + this.ack, {
+        headers: { 'x-cws-poll': this.pid }, signal: this.abort.signal,
+      });
+      if (!r.ok) {
+        await r.body?.cancel();
+        throw new Error('poll: HTTP ' + r.status);
+      }
+      const { frames, first } = await r.json();
+      for (const [i, raw] of frames.entries()) {
+        const seq = first + i;
+        if (seq <= this.ack) continue;
+        const ev = JSON.parse(raw);
+        this.ack = seq;
+        this.events.push(ev);
+        if (ev.post_type === 'ask' && this.onAsk) Promise.resolve().then(() => this.onAsk(ev)).catch((e) => { this.error = e; });
+      }
+    }
   }
   act(action, params = {}) {
-    this.nextEcho += 1;
-    const echo = 'e' + this.nextEcho;
-    this.ws.send(JSON.stringify({ action, params, echo }));
+    const echo = 'e' + (++this.nextEcho);
+    this.up = this.up.then(async () => {
+      if (this.error) return;
+      const r = await fetch(this.url + '/p/up', {
+        method: 'POST', headers: { 'content-type': 'application/json', 'x-cws-poll': this.pid },
+        body: JSON.stringify({ action, params, echo }), signal: AbortSignal.timeout(5000),
+      });
+      await r.body?.cancel();
+      if (!r.ok) throw new Error('poll up: HTTP ' + r.status);
+    }).catch((e) => { this.error = e; });
     return echo;
   }
   async wait(pred, timeout = 180) {
     const t0 = Date.now();
     while (Date.now() - t0 < timeout * 1000) {
+      if (this.error) throw this.error;
       for (const ev of this.events) if (pred(ev)) return ev;
       await new Promise((r) => setTimeout(r, 100));
     }
     return null;
   }
-  close() {
-    try { this.ws.close(); } catch {}
+  async close() {
+    this.abort.abort();
+    await this.up;
+    if (!this.pid) return;
+    try {
+      const r = await fetch(this.url + '/p/close', {
+        method: 'POST', headers: { 'x-cws-poll': this.pid }, signal: AbortSignal.timeout(5000),
+      });
+      await r.body?.cancel();
+    } catch {}
   }
 }
 
@@ -81,13 +122,13 @@ async function scBasic() {
   const sid = 'acc-basic-1';
   const e = c.act('new_session', { session_id: sid });
   let ev = await c.wait((x) => x.post_type === 'session_ready' && x.session_id === sid, 40);
-  if (!ev) { rec('1.basic', false, 'no session_ready'); c.close(); return; }
+  if (!ev) { rec('1.basic', false, 'no session_ready'); await c.close(); return; }
   const e2 = c.act('send', { session_id: sid, text: '1+1只回答数字' });
   ev = await c.wait((x) => (x.post_type === 'final' || x.post_type === 'error') && x.echo === e2, 120);
   const ok = ev && ev.post_type === 'final' && /2/.test(ev.text || '');
   rec('1.basic', ok, ev ? 'final.text=' + JSON.stringify(ev.text) : 'timeout');
   await dropAll(c, [sid]);
-  c.close();
+  await c.close();
 }
 
 async function scParallel() {
@@ -97,7 +138,7 @@ async function scParallel() {
   for (const sid of [s1, s2]) c.act('new_session', { session_id: sid });
   for (const sid of [s1, s2]) {
     const ev = await c.wait((x) => x.post_type === 'session_ready' && x.session_id === sid, 40);
-    if (!ev) { rec('2.parallel', false, 'no ready ' + sid); c.close(); return; }
+    if (!ev) { rec('2.parallel', false, 'no ready ' + sid); await c.close(); return; }
   }
   const e1 = c.act('send', { session_id: s1, text: '9+9只回答数字' });
   const e2 = c.act('send', { session_id: s2, text: '8+8只回答数字' });
@@ -106,7 +147,7 @@ async function scParallel() {
   const ok = f1 && f2 && /18/.test(f1.text || '') && /16/.test(f2.text || '');
   rec('2.parallel', ok, 'f1=' + JSON.stringify(f1 && f1.text) + ' f2=' + JSON.stringify(f2 && f2.text));
   await dropAll(c, [s1, s2]);
-  c.close();
+  await c.close();
 }
 
 async function scBashDeny() {
@@ -115,7 +156,7 @@ async function scBashDeny() {
   const sid = 'acc-bash-1';
   c.act('new_session', { session_id: sid });
   const ev = await c.wait((x) => x.post_type === 'session_ready' && x.session_id === sid, 40);
-  if (!ev) { rec('3.bash_deny', false, 'no session_ready'); c.close(); return; }
+  if (!ev) { rec('3.bash_deny', false, 'no session_ready'); await c.close(); return; }
   let askSeen = null;
   c.onAsk = async (aev) => {
     askSeen = aev;
@@ -126,7 +167,7 @@ async function scBashDeny() {
   const ok = !!askSeen && fin && fin.post_type === 'final';
   rec('3.bash_deny', ok, 'ask.tool=' + (askSeen && askSeen.tool_name) + ' kind=' + (askSeen && askSeen.kind) + ' final=' + JSON.stringify(fin && fin.text));
   await dropAll(c, [sid]);
-  c.close();
+  await c.close();
 }
 
 async function scAskq() {
@@ -135,7 +176,7 @@ async function scAskq() {
   const sid = 'acc-askq-1';
   c.act('new_session', { session_id: sid });
   const ev = await c.wait((x) => x.post_type === 'session_ready' && x.session_id === sid, 40);
-  if (!ev) { rec('4.ask_user_question', false, 'no session_ready'); c.close(); return; }
+  if (!ev) { rec('4.ask_user_question', false, 'no session_ready'); await c.close(); return; }
   let qAsk = null;
   c.onAsk = async (aev) => {
     if (aev.kind === 'question' && !qAsk) {
@@ -149,7 +190,7 @@ async function scAskq() {
   const fin = await c.wait((x) => x.post_type === 'final' && x.echo === e, 150);
   rec('4.ask_user_question', !!fin && !!qAsk, 'q=' + JSON.stringify(qAsk && (qAsk.input.questions || [])[0] && qAsk.input.questions[0].question) + ' final=' + JSON.stringify(fin && fin.text));
   await dropAll(c, [sid]);
-  c.close();
+  await c.close();
 }
 
 async function scStopResume() {
@@ -158,19 +199,19 @@ async function scStopResume() {
   const sid = 'acc-stop-1';
   c.act('new_session', { session_id: sid });
   const ev = await c.wait((x) => x.post_type === 'session_ready' && x.session_id === sid, 40);
-  if (!ev) { rec('5.stop_resume', false, 'no session_ready'); c.close(); return; }
+  if (!ev) { rec('5.stop_resume', false, 'no session_ready'); await c.close(); return; }
   const e = c.act('send', { session_id: sid, text: '从1数到300，每个数单独一行输出，不要省略' });
   const d = await c.wait((x) => x.post_type === 'delta' && x.session_id === sid, 120);
-  if (!d) { rec('5.stop_resume', false, 'no delta'); c.close(); return; }
+  if (!d) { rec('5.stop_resume', false, 'no delta'); await c.close(); return; }
   await new Promise((r) => setTimeout(r, 1500));
   c.act('stop', { session_id: sid });
   const ab = await c.wait((x) => x.post_type === 'turn_aborted' && x.session_id === sid, 30);
-  if (!ab) { rec('5.stop_resume', false, 'no turn_aborted'); c.close(); return; }
+  if (!ab) { rec('5.stop_resume', false, 'no turn_aborted'); await c.close(); return; }
   const e2 = c.act('send', { session_id: sid, text: '刚才你数到几就被打断了？一句话回答' });
   const fin = await c.wait((x) => (x.post_type === 'final' || x.post_type === 'error') && x.echo === e2, 150);
   rec('5.stop_resume', !!fin && fin.post_type === 'final' && !!fin.text, 'abort.reason=' + ab.reason + ' resume_final=' + JSON.stringify(fin && fin.text));
   await dropAll(c, [sid]);
-  c.close();
+  await c.close();
 }
 
 async function scMisc() {
@@ -181,16 +222,14 @@ async function scMisc() {
   const e2 = c.act('sessions.list');
   const sl = await c.wait((x) => x.post_type === 'sessions' && x.echo === e2, 15);
   rec('6a.ping_list', !!p && !!sl, 'pong=' + !!p + ' sessions=' + (sl ? sl.sessions.length : -1));
-  c.close();
-  // bad token must fail handshake
-  try {
-    await new Promise((resolve) => {
-      const ws = new WebSocket(URL + '?token=deadbeefdeadbeef');
-      const timer = setTimeout(() => { rec('6b.bad_token_401', false, 'timeout'); resolve(); }, 5000);
-      ws.on('open', () => { clearTimeout(timer); rec('6b.bad_token_401', false, 'handshake unexpectedly succeeded'); ws.close(); resolve(); });
-      ws.on('error', () => { clearTimeout(timer); rec('6b.bad_token_401', true, 'handshake rejected'); resolve(); });
-    });
-  } catch { rec('6b.bad_token_401', true, 'handshake rejected'); }
+  await c.close();
+  const bad = await fetch(URL + '/p/open', {
+    method: 'POST', headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({ token: 'deadbeefdeadbeef' }),
+    signal: AbortSignal.timeout(5000),
+  });
+  await bad.body?.cancel();
+  rec('6b.bad_token_401', bad.status === 401, 'HTTP ' + bad.status);
 }
 
 async function scCodexBasic() {
@@ -199,13 +238,13 @@ async function scCodexBasic() {
   const sid = 'acc-codex-1';
   const e = c.act('new_session', { session_id: sid, backend: 'codex' });
   let ev = await c.wait((x) => x.post_type === 'session_ready' && x.session_id === sid, 40);
-  if (!ev) { rec('7.codex_basic', false, 'no session_ready'); c.close(); return; }
+  if (!ev) { rec('7.codex_basic', false, 'no session_ready'); await c.close(); return; }
   const e2 = c.act('send', { session_id: sid, text: '1+1只回答数字' });
   ev = await c.wait((x) => (x.post_type === 'final' || x.post_type === 'error') && x.echo === e2, 120);
   const ok = ev && ev.post_type === 'final' && /2/.test(ev.text || '');
   rec('7.codex_basic', ok, ev ? 'final.text=' + JSON.stringify(ev.text) : 'timeout');
   await dropAll(c, [sid]);
-  c.close();
+  await c.close();
 }
 
 async function scCodexStop() {
@@ -214,16 +253,16 @@ async function scCodexStop() {
   const sid = 'acc-codex-2';
   c.act('new_session', { session_id: sid, backend: 'codex' });
   const ev = await c.wait((x) => x.post_type === 'session_ready' && x.session_id === sid, 40);
-  if (!ev) { rec('8.codex_stop', false, 'no session_ready'); c.close(); return; }
+  if (!ev) { rec('8.codex_stop', false, 'no session_ready'); await c.close(); return; }
   const e = c.act('send', { session_id: sid, text: '从1数到300' });
   const d = await c.wait((x) => x.post_type === 'delta' && x.session_id === sid, 120);
-  if (!d) { rec('8.codex_stop', false, 'no delta'); c.close(); return; }
+  if (!d) { rec('8.codex_stop', false, 'no delta'); await c.close(); return; }
   await new Promise((r) => setTimeout(r, 1200));
   c.act('stop', { session_id: sid });
   const ab = await c.wait((x) => x.post_type === 'turn_aborted' && x.session_id === sid, 30);
   rec('8.codex_stop', !!ab, 'abort.reason=' + (ab && ab.reason));
   await dropAll(c, [sid]);
-  c.close();
+  await c.close();
 }
 
 async function scOpenclaw() {
@@ -232,13 +271,13 @@ async function scOpenclaw() {
   const sid = 'acc-openclaw-1';
   c.act('new_session', { session_id: sid, backend: 'openclaw', gateway: 'openclaw' });
   let ev = await c.wait((x) => x.post_type === 'session_ready' && x.session_id === sid, 40);
-  if (!ev) { rec('9.openclaw_basic', false, 'no session_ready'); c.close(); return; }
+  if (!ev) { rec('9.openclaw_basic', false, 'no session_ready'); await c.close(); return; }
   const e2 = c.act('send', { session_id: sid, text: '1+1只回答数字' });
   ev = await c.wait((x) => (x.post_type === 'final' || x.post_type === 'error') && x.echo === e2, 120);
   const ok = ev && ev.post_type === 'final' && /2/.test(ev.text || '');
   rec('9.openclaw_basic', ok, ev ? 'final.text=' + JSON.stringify(ev.text) : 'timeout');
   await dropAll(c, [sid]);
-  c.close();
+  await c.close();
 }
 
 async function scCodebuddyBasic() {
@@ -247,14 +286,14 @@ async function scCodebuddyBasic() {
   const sid = 'acc-cbc-1';
   const e = c.act('new_session', { session_id: sid, backend: 'codebuddy' });
   let ev = await c.wait((x) => x.post_type === 'session_ready' && x.session_id === sid, 40);
-  if (!ev) { rec('10.codebuddy_basic', false, 'no session_ready'); c.close(); return; }
+  if (!ev) { rec('10.codebuddy_basic', false, 'no session_ready'); await c.close(); return; }
   const readyOk = ev.backend === 'codebuddy';
   const e2 = c.act('send', { session_id: sid, text: '1+1只回答数字' });
   ev = await c.wait((x) => (x.post_type === 'final' || x.post_type === 'error') && x.echo === e2, 120);
   const ok = readyOk && ev && ev.post_type === 'final' && /2/.test(ev.text || '');
   rec('10.codebuddy_basic', ok, 'ready.backend=' + (readyOk ? 'codebuddy' : 'missing') + ' final=' + JSON.stringify(ev && ev.text));
   await dropAll(c, [sid]);
-  c.close();
+  await c.close();
 }
 
 async function scCodebuddyCompact() {
@@ -263,7 +302,7 @@ async function scCodebuddyCompact() {
   const sid = 'acc-cbc-compact';
   c.act('new_session', { session_id: sid, backend: 'codebuddy' });
   let ev = await c.wait((x) => x.post_type === 'session_ready' && x.session_id === sid, 40);
-  if (!ev) { rec('11.codebuddy_compact', false, 'no session_ready'); c.close(); return; }
+  if (!ev) { rec('11.codebuddy_compact', false, 'no session_ready'); await c.close(); return; }
   const e2 = c.act('send', { session_id: sid, text: '压缩一下上下文' });
   const on = await c.wait((x) => x.post_type === 'compacting' && x.session_id === sid && x.compacting === true, 30);
   const comp = await c.wait((x) => x.post_type === 'compact' && x.session_id === sid, 30);
@@ -275,7 +314,7 @@ async function scCodebuddyCompact() {
   rec('11.codebuddy_compact', ok,
     (comp ? 'compact=' + JSON.stringify(comp.text) : 'no compact frame') + ' final=' + JSON.stringify(ev && ev.text));
   await dropAll(c, [sid]);
-  c.close();
+  await c.close();
 }
 
 async function scCodebuddyAsk() {
@@ -284,7 +323,7 @@ async function scCodebuddyAsk() {
   const sid = 'acc-cbc-ask';
   c.act('new_session', { session_id: sid, backend: 'codebuddy' });
   let ev = await c.wait((x) => x.post_type === 'session_ready' && x.session_id === sid, 40);
-  if (!ev) { rec('12.codebuddy_ask', false, 'no session_ready'); c.close(); return; }
+  if (!ev) { rec('12.codebuddy_ask', false, 'no session_ready'); await c.close(); return; }
   let qAsk = null;
   c.onAsk = async (aev) => {
     if (aev.session_id === sid && aev.kind === 'question' && !qAsk) {
@@ -301,7 +340,7 @@ async function scCodebuddyAsk() {
   rec('12.codebuddy_ask', ok,
     'ask.tool=' + (qAsk && qAsk.tool_name) + ' q=' + JSON.stringify(picked) + ' final=' + JSON.stringify(ev && ev.text));
   await dropAll(c, [sid]);
-  c.close();
+  await c.close();
 }
 
 const SCENARIOS = {
@@ -315,10 +354,10 @@ const SCENARIOS = {
 (async () => {
   const list = SCENARIOS[SCENARIO] || SCENARIOS.all;
   for (const fn of list) {
-    try { await fn(); } catch (e) { console.log('EXC in', fn.name, String(e)); }
+    try { await fn(); } catch (e) { rec(fn.name, false, String(e)); }
   }
   fs.writeFileSync('test_results.json', JSON.stringify(RES, null, 1));
   const fails = Object.keys(RES).filter((k) => !RES[k].ok);
   console.log(fails.length ? 'SUMMARY_FAIL ' + fails.join(',') : 'SUMMARY_OK');
-  process.exit(0);
+  process.exit(fails.length ? 1 : 0);
 })();

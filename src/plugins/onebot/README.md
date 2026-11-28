@@ -75,7 +75,7 @@ L0/L1 是纯数据与规则，不过模型；L3/L4/L5 才调模型。模型一�
    `callLLM` / `kxTurn` / `kaxiSystemPrompt` / `kaxiTools` / `kaxiExec`。
    装载器先试 `plugins/<name>/index.js` 再试 `<name>.js`（bridge.js `_loadPlugins`）。
 2. **server.js 分发**：upgrade 与 HTTP 都先查插件注册表（含 `/cws-ws` 前缀剥离重试），
-   再落到 `/ws` 与静态服务。插件路径自理鉴权，与桥 token 隔离。
+   未注册的升级请求返回 404；普通 HTTP 和静态服务不受影响。插件路径自理鉴权，与桥 token 隔离。
 3. **kxAgent 重构**：`_kxCallLLM` 公开化为 `bridge.callLLM(渠道名, model, msgs, tools, opts)`
    （180s 超时、opts.thinkingDisabled、空壳重试 ×3、超时不重试）；循环体抽为
    `bridge.kxTurn({ch|channel, model, system, messages, tools, execTool, onStep, …})`，

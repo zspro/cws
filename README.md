@@ -1,39 +1,19 @@
-# cws — 多会话 WebSocket 桥（Node.js）
+# cws — 多会话 HTTP 长轮询桥（Node.js）
 
-把**本地 claude / codex / codebuddy CLI** 与**远程 OpenClaw 网关**统一成多会话 WebSocket 服务：
-QQ 机器人、WebUI、任意客户端都能在线创建/接管会话、流式对话、审批权限、切换模型。
-协议 v0.2（与 Python 版 cc-bridge 完全兼容）+ v0.3 增量，内置 WebUI。
+把本地 claude / codex / codebuddy CLI 与远程 OpenClaw 网关统一成多会话服务。
+WebUI 和笔端通过长轮询创建、接管会话、流式对话、审批权限、切换模型。
 
-## 协议 v0.3（2.1.0，向后兼容）
+## 传输层：HTTP 长轮询
 
-- **首帧鉴权**：连接可不带 `?token=`，升级后限时（`frame_auth_timeout_s`，默认 10s）
-  等首帧 `{action:"auth", params:{token}}` → 回 `auth_ok`；期间只放行 auth/ping，
-  其余 `not_authed` 拒答，超时/错 token 以 4001 断开。token 从此不进反代访问日志。
-  URL `?token=`（v0.2，WebUI/QQ）原样兼容；一次性 token 两条路都认。
-- **hello 版本交换**：`{action:"hello", params:{client, version, caps}}` →
-  `{post_type:"hello", server:"cws", version, caps}`（SERVER_VERSION 取 package.json，
-  SERVER_CAPS 在 src/config.js）。客户端凭 caps 做特性 gating。
-- 验收：`node scripts/test-v03-auth.mjs`（12 项：新旧双路径/未鉴权门禁/一次性
-  token 消费/静默超时断开）。
+- `POST /p/open`：请求体 `{token}`，有效的常用令牌或一次性令牌换取 `{pid, wait, idle_close_s}`；无效令牌返回 401。
+- `GET /p/poll?wait=25`：请求头 `x-cws-poll: pid`，返回 `{frames, first}`。
+  帧为原始 JSON 字符串；等待最长 55 秒，超时返回空帧；可用 `ack` 确认最后处理的帧序号。
+- `POST /p/up`：同样使用请求头传 PID，上行可发单帧或帧数组。HTTP 响应只确认接收，业务响应从下行取。
+- `POST /p/close`：显式关闭；90 秒没有轮询自动回收。PID 失效时返回 410，客户端需重新打开连接。
 
-## 传输层：HTTP 长轮询（v0.4，笔端专用）+ WS 双轨
-
-笔端词典笔的 WebSocket 组件存在「假连」（send 不报错但对端收不到、半开连接
-僵尸），2026-11 起笔端传输层改走 **HTTP 长轮询**，与 WS 并存、互不影响：
-
-- `POST /p/open` `{token}` → `{pid}`（token 换 128bit bearer 凭据；401=拒绝）
-- `GET /p/poll?wait=25`（头 `x-cws-poll: pid`）→ `{frames:[原始JSON字符串…]}`；
-  无帧挂起到 wait 秒（上限 55s），空转返回 `[]`；pid 失效/服务重启 410
-- `POST /p/up`（头 `x-cws-poll`，体=单帧 JSON / 帧数组）→ `{ok:true}`，
-  帧路由与 WS 完全同一套 `bridge.route`
-- `POST /p/close` 显式拆线；90s 无 poll 自动回收（等同 WS 断开的会话 detach）
-- pid 走请求头不进 URL/日志；新 poll 接管旧 waiter（客户端重试不吞帧）
-
-帧协议（auth/hello/ping/会话动作）与 WS 完全一致：笔端 `rcpoll.js` 仿真原生
-WebSocket 事件接口（open/message/close/error + send），rccws.js 仅换构造点，
-老服务端无 /p/open（404）自动回退 WS。WebUI/QQ/旧笔端继续走 /ws 不变。
-验收：`node scripts/test-poll-transport.mjs`（15 项）+
-`node scripts/test-rcpoll-client.mjs`（9 项，仿真笔端 Fetch 模块）。
+消息格式不变：请求用 `action / params / echo`，回帧用 `post_type` 等字段。
+保留 `auth`、`hello` 和 `ping` 动作；连接在 `/p/open` 已经鉴权，`hello` 返回版本和能力。
+旧 cws `/ws` 不再接受升级。OneBot 的 `/onebot/` 和 OpenClaw 网关仍使用各自的 WebSocket。
 
 ## 五后端架构（一站式遥控台）
 
@@ -202,16 +182,17 @@ sudo systemctl daemon-reload && sudo systemctl enable --now cws
 
 ## 开发与验收
 
-- `node wsclient.mjs --url ws://127.0.0.1:8642/ws --scenario all` — 10 场景验收客户端
+- `node pollclient.mjs --url http://127.0.0.1:8642 --scenario all` — 功能验收客户端
   （claude 基本/并行/权限拒绝/提问/中断续聊/杂项 + codex 基本/中断 + openclaw 基本
   + codebuddy 基本）。
+- `node scripts/test-poll-transport.mjs` 和 `node scripts/test-poll-auth.mjs`：在隔离服上验收传输和鉴权。
 - `scripts/mock-claude.mjs` / `scripts/mock-codex.mjs` / `scripts/mock-openclaw-gateway.mjs`
   / `scripts/mock-codebuddy.mjs` — 免 key 的全协议 mock，离线跑通四后端全链路。
 - 实弹切换：claude_bin/codex_bin/codebuddy_bin 指向真实 CLI，gateways.openclaw 指向真实网关。
 
 ## 安全
 
-- token 只走 query 或 WebUI 登录框；日志/访问日志永不打印 token 与消息正文。
+- 客户端桥接令牌通过 HTTP 请求体提交，而不是通过连接 URL。共享文件签发链接的鉴权方式不变。
 - 每会话独立工作目录 `workspaces/<sid>/`；本地 CLI 以独立进程组运行（stop 只杀自己）。
 - secrets.json 0600；从环境变量解析的 key 永不落盘。
 - WebUI 静态服务带路径穿越防护（403/404）。

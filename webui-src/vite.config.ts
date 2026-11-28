@@ -13,8 +13,7 @@ export default defineConfig({
   server: {
     port: 1421,
     proxy: {
-      // 本地开发：WS / 长轮询 / 媒体都转发到本机 cws
-      "/ws": { target: "ws://localhost:8642", ws: true },
+      // 本地开发：长轮询 / 媒体都转发到本机 cws
       "/p": { target: "http://localhost:8642" },
       "/oc-media": { target: "http://localhost:8642" },
     },

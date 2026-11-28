@@ -91,9 +91,9 @@ const up = (pid, frame) => http('POST', '/p/up', { headers: { 'x-cws-poll': pid 
   const authOk = await c.until((f) => f.echo === 'a1');
   ok('P4 auth 帧走 poll 回 auth_ok', authOk && authOk.post_type === 'auth_ok', authOk && JSON.stringify(authOk).slice(0, 60));
 
-  await up(pid, { action: 'hello', params: { client: 'cc-remote', version: '1.6.1', caps: ['frame_auth'] }, echo: 'h1' });
+  await up(pid, { action: 'hello', params: { client: 'cc-remote', version: '1.6.1', caps: [] }, echo: 'h1' });
   const hello = await c.until((f) => f.echo === 'h1');
-  ok('P5 hello 走 poll 回版本能力', hello && hello.post_type === 'hello' && hello.server === 'cws' && Array.isArray(hello.caps),
+  ok('P5 hello 走 poll 回版本能力', hello && hello.post_type === 'hello' && hello.server === 'cws' && Array.isArray(hello.caps) && !hello.caps.includes('frame_auth'),
      hello && (hello.server + ' ' + hello.version));
 
   await up(pid, { action: 'ping', params: {}, echo: 'p1' });
@@ -149,24 +149,18 @@ const up = (pid, frame) => http('POST', '/p/up', { headers: { 'x-cws-poll': pid 
   c2.stop();
 }
 
-// ---- P12 WS 回归：/ws 路径不受影响（WebUI/旧笔端） ----
-{
-  const ws = await new Promise((resolve, reject) => {
-    const s = new WebSocket(BASE.replace(/^http/, 'ws') + '/ws?token=' + encodeURIComponent(TOKEN), [], { handshakeTimeout: 4000 });
-    s.on('open', () => resolve(s));
-    s.on('error', reject);
+// ---- P12 旧桥接 WebSocket 不再接受升级 ----
+for (const suffix of ['', '?token=' + encodeURIComponent(TOKEN)]) {
+  const status = await new Promise((resolve, reject) => {
+    const socket = new WebSocket(BASE.replace(/^http/, 'ws') + '/ws' + suffix, [], { handshakeTimeout: 4000 });
+    socket.once('unexpected-response', (_, response) => {
+      response.resume();
+      resolve(response.statusCode);
+    });
+    socket.once('open', () => { socket.close(); resolve(101); });
+    socket.once('error', reject);
   });
-  const frames = [];
-  ws.on('message', (d) => frames.push(JSON.parse(d.toString())));
-  ws.send(JSON.stringify({ action: 'ping', params: {}, echo: 'ws1' }));
-  const t0 = Date.now();
-  let pong = null;
-  while (Date.now() - t0 < 3000 && !pong) {
-    pong = frames.find((f) => f.echo === 'ws1' && f.post_type === 'pong') || null;
-    if (!pong) await wait(40);
-  }
-  ok('P12 WS 路径回归（URL token + pong）', !!pong);
-  ws.close();
+  ok('P12 /ws 升级返回 404（' + (suffix ? '带 token' : '无 token') + '）', status === 404, 'HTTP ' + status);
 }
 
 console.log('\n' + (fail === 0 ? 'SUMMARY_OK' : 'SUMMARY_FAIL') + '  pass=' + pass + ' fail=' + fail);
