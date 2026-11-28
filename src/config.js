@@ -60,6 +60,7 @@ export const CFG = cfg;
 export const TOKEN = String(cfg.token || '');
 export const ONE_TIME_TOKENS = new Set(cfg.one_time_tokens || []);
 export const PORT = Number(cfg.port || 8642);
+export const HOST = String(cfg.host || '0.0.0.0');
 
 // ---- 协议：hello 版本与能力交换 ----
 // SERVER_VERSION 取 package.json（唯一事实源）；SERVER_CAPS 是服务端自报的

@@ -1,15 +1,17 @@
 // cc-bridge (Node) — entry: HTTP WebUI + long polling + plugin upgrades.
-import http from 'node:http';
+import Fastify from 'fastify';
 import fs from 'node:fs';
 import path from 'node:path';
 import crypto from 'node:crypto';
 import { Bridge } from './bridge.js';
+import { registerPollRoutes } from './poll-http.js';
 import {
-  TOKEN, PORT, WEBUI_CFG, gatewayByName,
+  TOKEN, PORT, HOST, WEBUI_CFG, gatewayByName,
 } from './config.js';
 import { BASE, log, safeEqual, isValidSid } from './util.js';
 
 const bridge = new Bridge();
+
 
 /**
  * OpenClaw 媒体代理：/oc-media/<gw>/<direction>/<sess>/<id>/<size>?sig=…
@@ -108,117 +110,7 @@ function serveSharedFile(req, res, rawPath) {
   }
 }
 
-// ---------- HTTP 长轮询传输（笔端 /p/*，弃 WS 的替代通道；WS 全保留） ----------
-// pid 是 128bit 随机 bearer 凭据，走 x-cws-poll 头（不进 URL/日志）；
-// /p/open 用 token 换 pid，之后 poll/up/close 只认 pid。
-function readBody(req, cap = 1024 * 1024) {
-  return new Promise((resolve) => {
-    const chunks = [];
-    let size = 0;
-    let done = false;
-    const finish = (v) => { if (!done) { done = true; resolve(v); } };
-    req.on('data', (c) => {
-      size += c.length;
-      // 超限：只停止缓存、继续排空，不 destroy——先拆连接的话调用方的 413
-      // 根本写不出去，笔端只看到网络错误、按断线重连（「附件太大」提示永远到不了）。
-      // 调用方回 413 时带 connection: close，响应写完由 Node 收掉连接
-      if (size > cap) { chunks.length = 0; finish(null); return; }
-      chunks.push(c);
-    });
-    req.on('end', () => finish(Buffer.concat(chunks).toString('utf8')));
-    req.on('error', () => finish(null));
-  });
-}
-function jsonRes(res, code, obj) {
-  const body = JSON.stringify(obj);
-  // no-store：poll 的 URL 每次都一样，410 又是浏览器默认可缓存的状态码——
-  // 缓存住一次 410，之后的 poll 全部命中缓存、根本到不了服务端（网页端一直重连）
-  res.writeHead(code, { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store' });
-  res.end(body);
-}
-function pollConnOf(req, res) {
-  const conn = bridge.getPollConn(req.headers['x-cws-poll']);
-  if (!conn) {
-    jsonRes(res, 410, { code: 'gone', message: 'poll session expired, re-open' });
-    return null;
-  }
-  return conn;
-}
-async function handlePollOpen(req, res) {
-  const raw = await readBody(req);
-  let body = null;
-  try { body = JSON.parse(raw || '{}'); } catch { /* fallthrough */ }
-  const token = String((body && body.token) || '');
-  if (!token || !bridge.authCore(token)) {
-    log('poll_auth_fail', {});
-    jsonRes(res, 401, { code: 'auth_rejected' });
-    return;
-  }
-  const conn = bridge.openPollConn({
-    client: String((body && body.client) || ''),
-    version: String((body && body.version) || ''),
-  });
-  jsonRes(res, 200, { pid: conn.id, wait: 25, idle_close_s: 90 });
-}
-// 上行帧可带图片（≤3×6MB base64）和附件（≤3×15MB，base64 后 ×4/3）
-const POLL_UP_MAX_BYTES = 80 * 1024 * 1024;
-
-async function handlePollUp(req, res) {
-  const conn = pollConnOf(req, res);
-  if (!conn) return;
-  const raw = await readBody(req, POLL_UP_MAX_BYTES);
-  if (raw === null) {
-    res.setHeader('connection', 'close');
-    jsonRes(res, 413, { code: 'too_large' });
-    return;
-  }
-  let frames = null;
-  try {
-    const parsed = JSON.parse(raw);
-    if (Array.isArray(parsed)) frames = parsed;
-    else if (parsed && Array.isArray(parsed.frames)) frames = parsed.frames;
-    else if (parsed && typeof parsed === 'object') frames = [parsed];
-  } catch { /* fallthrough */ }
-  if (!frames || !frames.length) {
-    jsonRes(res, 400, { code: 'bad_json' });
-    return;
-  }
-  // 收下即回 200，路由在后台按连接串行跑：new_session/send 可能要等 CLI 拉起，
-  // 等完再回会超过笔端 15s 上行超时被当成断线。业务回帧走 poll 下行
-  jsonRes(res, 200, { ok: true });
-  const routeOne = (f) => bridge.route(conn, f).catch((e) => {
-    log('route_err', { err: String(e), via: 'poll' });
-    conn.send(JSON.stringify({ post_type: 'error', code: 'internal', message: String(e) }));
-  });
-  conn._upChain = (conn._upChain || Promise.resolve()).then(async () => {
-    for (const f of frames) {
-      if (conn.closed) break; // 连接已关：积压帧不再路由（否则会把会话重绑到死连接）
-      // 卡西对话要等完整的 LLM + 工具循环（可达数十秒），不进串行链，
-      // 否则同连接后面的 ping/stop/ask_reply 全被堵住
-      if (f && f.action === 'kx.chat') { routeOne(f); continue; }
-      await routeOne(f);
-    }
-  });
-}
-async function handlePollPoll(req, res) {
-  const conn = pollConnOf(req, res);
-  if (!conn) return;
-  const url = new URL(req.url || '/', 'http://bridge.local');
-  const r = await conn.readFrames(url.searchParams.get('wait'), url.searchParams.get('ack'));
-  if (r === null) {
-    jsonRes(res, 410, { code: 'gone', message: 'poll session expired, re-open' });
-    return;
-  }
-  jsonRes(res, 200, { frames: r.frames, first: r.first });
-}
-async function handlePollClose(req, res) {
-  const conn = pollConnOf(req, res);
-  if (!conn) return;
-  await bridge.closePollConn(conn);
-  jsonRes(res, 200, { ok: true });
-}
-
-const server = http.createServer((req, res) => {
+function handleOtherHttp(req, res) {
   // access log: never log query strings (tokens live there)
   let rawPath = (req.url || '/').split('?')[0];
   // 前缀化部署的媒体路由：LoliAPP rccws 从 rcWsUrl(wss://host/cws-ws/ws) 推导出
@@ -237,11 +129,6 @@ const server = http.createServer((req, res) => {
     serveSharedFile(req, res, rawPath);
     return;
   }
-  // 长轮询传输（笔端）：open 换 pid → poll 拉下行 → up 推上行
-  if (rawPath === '/p/open' && req.method === 'POST') { handlePollOpen(req, res).catch(() => jsonRes(res, 500, { code: 'internal' })); return; }
-  if (rawPath === '/p/poll' && req.method === 'GET') { handlePollPoll(req, res).catch(() => jsonRes(res, 500, { code: 'internal' })); return; }
-  if (rawPath === '/p/up' && req.method === 'POST') { handlePollUp(req, res).catch(() => jsonRes(res, 500, { code: 'internal' })); return; }
-  if (rawPath === '/p/close' && req.method === 'POST') { handlePollClose(req, res).catch(() => jsonRes(res, 500, { code: 'internal' })); return; }
   // MCP 问卡的桥端入口（cws 自家 MCP 服务 → 这里 → ask 帧 → 前端）
   if (rawPath === '/mcp-ask') {
     bridge.handleMcpAsk(req, res);
@@ -267,8 +154,20 @@ const server = http.createServer((req, res) => {
   } else {
     res.writeHead(404).end('not found');
   }
-});
+}
 
+const app = Fastify({
+  exposeHeadRoutes: false, // 旧 /p/poll 只接受 GET；HEAD 不应读取下行帧
+  keepAliveTimeout: 5000,
+  requestTimeout: 300_000,
+  routerOptions: { defaultRoute: handleOtherHttp },
+});
+app.addHook('onRequest', async (req) => {
+  log('http', { method: req.method, path: (req.raw.url || '/').split('?')[0] });
+});
+app.register(registerPollRoutes, { bridge });
+
+const server = app.server;
 server.on('upgrade', (req, socket, head) => {
   const url = new URL(req.url || '/', 'http://bridge.local');
   // 插件 WS 路径注册表（契约 v2）：按前缀匹配，命中即交给插件
@@ -287,17 +186,23 @@ server.on('upgrade', (req, socket, head) => {
   socket.end('HTTP/1.1 404 Not Found\r\nConnection: close\r\nContent-Length: 0\r\n\r\n');
 });
 
-server.listen(PORT, '0.0.0.0', () => {
+app.listen({ port: PORT, host: HOST }).then(() => {
   log('start', {
     port: PORT, max_active: bridge.maxActive, webui: WEBUI_CFG.enabled,
     claude_bin_present: false, // informational only
   });
+}).catch((err) => {
+  log('start_failed', { err: String(err) });
+  process.exit(1);
 });
 
 async function shutdown(sig) {
   log('shutdown', { signal: sig });
   await bridge.shutdown();
-  server.close(() => process.exit(0));
+  app.close().then(() => process.exit(0), (err) => {
+    log('shutdown_failed', { err: String(err) });
+    process.exit(1);
+  });
   setTimeout(() => process.exit(0), 3000).unref();
 }
 process.on('SIGINT', () => shutdown('SIGINT'));

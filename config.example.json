@@ -1,6 +1,7 @@
 {
   "projects_root": "/www/project",
   "port": 8642,
+  "host": "0.0.0.0",
   "claude_bin": "/usr/local/bin/claude",
   "codex_bin": "codex",
   "codebuddy_bin": "codebuddy",

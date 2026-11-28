@@ -1,4 +1,4 @@
-# cws — 多会话 HTTP 长轮询桥（Node.js）
+# cws — 多会话 HTTP 长轮询桥（Node.js + Fastify）
 
 把本地 claude / codex / codebuddy CLI 与远程 OpenClaw 网关统一成多会话服务。
 WebUI 和笔端通过长轮询创建、接管会话、流式对话、审批权限、切换模型。
@@ -15,6 +15,9 @@ WebUI 和笔端通过长轮询创建、接管会话、流式对话、审批权�
 保留 `auth`、`hello` 和 `ping` 动作；连接在 `/p/open` 已经鉴权，`hello` 返回版本和能力。
 旧 cws `/ws` 不再接受升级。OneBot 的 `/onebot/` 和 OpenClaw 网关仍使用各自的 WebSocket。
 
+实现分层：`src/server.js` 启动 Fastify 并分发插件升级；`src/poll-http.js` 注册长轮询路由；
+`src/poll-conn.js` 管理下行队列；`src/bridge.js` 管理会话并分发消息。
+
 ## 五后端架构（一站式遥控台）
 
 | 后端 | 对象 | 方式 |
@@ -29,6 +32,9 @@ WebUI 和笔端通过长轮询创建、接管会话、流式对话、审批权�
 anthropic|openai 兼容端点），与后端解耦。旧 Python 实现保留在 `legacy-py/`。
 
 ## 快速开始
+
+需要 Node.js 20 或更高版本（建议使用仍受支持的 LTS 版本）。
+`config.json` 的 `host` 默认是 `0.0.0.0`；如果只通过本机反向代理访问，可设为 `127.0.0.1`。
 
 ```bash
 npm install
@@ -186,6 +192,10 @@ sudo systemctl daemon-reload && sudo systemctl enable --now cws
   （claude 基本/并行/权限拒绝/提问/中断续聊/杂项 + codex 基本/中断 + openclaw 基本
   + codebuddy 基本）。
 - `node scripts/test-poll-transport.mjs` 和 `node scripts/test-poll-auth.mjs`：在隔离服上验收传输和鉴权。
+- `node scripts/test-fastify-boundaries.mjs`：在本机隔离服上实测 55 秒等待上限、
+  80 MiB 请求边界、WebUI 静态资源和 OneBot 升级。测试约 1 分钟，默认使用
+  `127.0.0.1:18723`，要求启用 WebUI 和带测试凭据的 OneBot，不连接真实 QQ。
+  用 `CWS_TEST_URL`、`CWS_TEST_TOKEN`、`CWS_TEST_ONEBOT_TOKEN` 覆盖测试目标及凭据。
 - `scripts/mock-claude.mjs` / `scripts/mock-codex.mjs` / `scripts/mock-openclaw-gateway.mjs`
   / `scripts/mock-codebuddy.mjs` — 免 key 的全协议 mock，离线跑通四后端全链路。
 - 实弹切换：claude_bin/codex_bin/codebuddy_bin 指向真实 CLI，gateways.openclaw 指向真实网关。
