@@ -100,12 +100,12 @@ export default function KxView() {
   ];
   for (const c of st.channels) {
     const group = c.label || c.name;
-    models.push({ id: c.name + "\u0001", name: "渠道默认模型", shortName: "渠道默认", provider: group, icon: modelIcon(c.name, group) });
+    models.push({ id: c.name + "\u0001", name: "渠道默认模型", shortName: "渠道默认", provider: group, icon: modelIcon(c.name, group, c.base_url) });
     const seen = new Set<string>();
     for (const m of [c.model, ...(c.models || [])]) {
       if (!m || seen.has(m)) continue;
       seen.add(m);
-      models.push({ id: c.name + "\u0001" + m, name: m, shortName: m, provider: group, icon: modelIcon(c.name, group, m) });
+      models.push({ id: c.name + "\u0001" + m, name: m, shortName: m, provider: group, icon: modelIcon(c.name, group, c.base_url, m) });
     }
   }
 

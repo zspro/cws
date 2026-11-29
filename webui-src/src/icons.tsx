@@ -138,6 +138,17 @@ export const IconModel = ({ size = 16, className }: P) =>
     <path d="M12 3.2c.9 4.2 3.6 6.9 7.8 7.8-4.2.9-6.9 3.6-7.8 7.8-.9-4.2-3.6-6.9-7.8-7.8 4.2-.9 6.9-3.6 7.8-7.8Z" />
   ));
 
+/** 双向箭头：中转站 / 网关这类聚合渠道 */
+export const IconRelay = ({ size = 16, className }: P) =>
+  base(size, className, (
+    <>
+      <path d="M4 8h14" />
+      <path d="m15 5 3 3-3 3" />
+      <path d="M20 16H6" />
+      <path d="m9 13-3 3 3 3" />
+    </>
+  ));
+
 /** 手表：卡西（手表助手） */
 export const IconWatch = ({ size = 16, className }: P) =>
   base(size, className, (

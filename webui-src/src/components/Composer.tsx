@@ -29,17 +29,17 @@ const DEFAULT_MODEL_ID = "\u0001";
 function ModelPicker({ info }: { info: SessionInfo }) {
   const st = useStore();
   if (info.backend === "openclaw") return null;
-  const groups: { channel: string; label: string; models: string[] }[] = [];
+  const groups: { channel: string; label: string; base: string; models: string[] }[] = [];
   const push = (g: { models: string[] }, m?: string | null) => {
     if (m && !g.models.includes(m)) g.models.push(m);
   };
   const officialLabel = (BACKEND_LABEL[info.backend] || "内置") + " 内置";
-  const official = { channel: "", label: officialLabel, models: [] as string[] };
+  const official = { channel: "", label: officialLabel, base: "", models: [] as string[] };
   const bundled = (st.backends?.models as Record<string, string[] | undefined> | undefined)?.[info.backend] || [];
   for (const m of bundled) push(official, m);
   groups.push(official);
   for (const c of store.channelsForBackend(info.backend)) {
-    const g = { channel: c.name, label: c.label || c.name, models: [] as string[] };
+    const g = { channel: c.name, label: c.label || c.name, base: c.base_url || "", models: [] as string[] };
     push(g, c.model);
     for (const m of c.models || []) push(g, m);
     for (const m of st.models || []) if (m.channel === c.name) push(g, m.model);
@@ -52,7 +52,7 @@ function ModelPicker({ info }: { info: SessionInfo }) {
   if (info.model && !known) {
     const g = groups.find((x) => x.channel === ch0);
     if (g) g.models.unshift(info.model);
-    else groups.push({ channel: ch0, label: ch0 || "自定义", models: [info.model] });
+    else groups.push({ channel: ch0, label: ch0 || "自定义", base: "", models: [info.model] });
   }
 
   const models: ModelSelectorModel[] = [{
@@ -65,7 +65,7 @@ function ModelPicker({ info }: { info: SessionInfo }) {
   }];
   for (const g of groups) {
     for (const m of g.models) {
-      models.push({ id: g.channel + "\u0001" + m, name: m, shortName: m, provider: g.label, icon: modelIcon(g.channel, g.label, m) });
+      models.push({ id: g.channel + "\u0001" + m, name: m, shortName: m, provider: g.label, icon: modelIcon(g.channel, g.label, g.base, m) });
     }
   }
 
