@@ -9,7 +9,7 @@ import { useState } from "react";
 import { BACKEND_LETTER, store, useStore } from "../store";
 import type { Project, SessionState } from "../types";
 import { ConfirmDialog } from "./Panels";
-import { BrandMark, IconGear, IconNote, IconPlus, IconStack, IconSync, IconTrash, IconWatch } from "../icons";
+import { BrandMark, IconGear, IconNote, IconPlus, IconStack, IconSync, IconTrash, IconUser, IconWatch } from "../icons";
 
 function sortedSessions(map: Map<string, SessionState>): SessionState[] {
   return Array.from(map.values()).sort((a, b) =>
@@ -96,6 +96,14 @@ function NavBody() {
   const groups = projects.map((p) => ({ project: p, list: items.filter((s) => s.info.project === p.id) }));
   const loose = items.filter((s) => !s.info.project || !ids.has(s.info.project));
 
+  // 账号面板尾巴：当前 CLI 账号（打码）；服务没跑 / cws 没重启时给短标签
+  const wbs = st.wbs;
+  const [chipText, chipColor]: [string, "accent" | "success" | "danger" | "default"] =
+    wbs.status === "ok" ? [wbs.cli || (wbs.accountCount + " 个账号"), "accent"]
+      : wbs.status === "down" ? ["未运行", "danger"]
+        : wbs.status === "off" ? ["未启用", "default"]
+          : ["…", "default"];
+
   const onAction = (key: Key) => {
     const k = String(key);
     if (k.startsWith("chat:")) store.openChat(k.slice(5));
@@ -103,6 +111,7 @@ function NavBody() {
     else if (k === "panel:backends") { store.send("backends.list"); store.setModal("backends"); }
     else if (k === "panel:channels") { store.send("channels.list"); store.setModal("channels"); }
     else if (k === "panel:update") { store.checkUpdate(); store.setModal("update"); }
+    else if (k === "panel:wbs") store.setView("wbs");
   };
 
   return (
@@ -168,6 +177,27 @@ function NavBody() {
                 <Chip size="sm" variant="soft" color="danger" className="h-4 px-1.5 text-[10.5px]">落后 {st.update.behind}</Chip>
               </Sidebar.MenuChip>
             ) : null}
+          </Sidebar.MenuItem>
+        </Sidebar.Menu>
+        <Sidebar.Menu aria-label="账号" onAction={onAction}>
+          <Sidebar.MenuItem
+            id="panel:wbs"
+            textValue="账号与积分"
+            isCurrent={st.view === "wbs"}
+            className="rounded-lg text-muted"
+          >
+            <Sidebar.MenuIcon><IconUser size={15} /></Sidebar.MenuIcon>
+            <Sidebar.MenuLabel>账号与积分</Sidebar.MenuLabel>
+            <Sidebar.MenuChip>
+              <Chip
+                size="sm"
+                variant="soft"
+                color={chipColor}
+                className="h-4 max-w-[104px] px-1.5 font-mono text-[10.5px]"
+              >
+                <span className="truncate">{chipText}</span>
+              </Chip>
+            </Sidebar.MenuChip>
           </Sidebar.MenuItem>
         </Sidebar.Menu>
         <div className="flex items-center gap-2 px-3 text-[11.5px] text-muted">

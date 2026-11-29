@@ -17,6 +17,7 @@ export default defineConfig({
       "/ws": { target: "ws://localhost:8642", ws: true },
       "/p": { target: "http://localhost:8642" },
       "/oc-media": { target: "http://localhost:8642" },
+      "/wbs": { target: "http://localhost:8642" },
     },
   },
 });

@@ -5,9 +5,10 @@
 import { useSyncExternalStore } from "react";
 import { toast } from "@heroui/react";
 import { Api, type Frame } from "./api";
+import { ensureWbsSession, maskAccount, wbsGet, WbsError } from "./wbs";
 import type {
-  AppState, AskFrame, Backend, Channel, ImgAttachment, KxLogEntry, ModalState,
-  SessionInfo, SessionState, UpdateState,
+  AppState, AskFrame, Backend, Channel, ImgAttachment, KxLogEntry, ModalState, SessionInfo,
+  SessionState, UpdateState, View,
 } from "./types";
 
 export const PERM_OPTIONS: Record<Backend, [string, string][]> = {
@@ -73,6 +74,7 @@ class Store {
     modal: null,
     update: this.update,
     kxLog: [],
+    wbs: { status: "idle", cli: "", accountCount: 0, ui: "", server: "" },
   };
 
   api: Api | null = null;
@@ -207,11 +209,66 @@ class Store {
 
   setModal(m: ModalState) { this.state.modal = m; this.touch(); }
 
-  /** 主区视图切换：卡西管理台 ↔ 会话聊天（进会话自动回聊天） */
-  setView(v: "chat" | "kx") {
-    if (this.state.view === v) return;
+  /** 主区视图切换：卡西管理台 / 账号面板 ↔ 会话聊天（进会话自动回聊天） */
+  setView(v: View) {
+    const from = this.state.view;
+    if (from === v) return;
     this.state.view = v;
     this.touch();
+    // 面板里可能切了账号，回来时把侧栏尾巴刷新一下
+    if (from === "wbs") this.refreshWbs();
+  }
+
+  // ---------- 内置 workbuddy-switch 面板 ----------
+  /** 进面板前换 Cookie；返回两端版本，server 为 null 表示 wb-switch 服务没在跑 */
+  async enterWbs(): Promise<{ ui: string; server: string | null }> {
+    const s = await ensureWbsSession(this.token);
+    this.state.wbs = {
+      ...this.state.wbs, ui: s.ui, server: s.server || "",
+      status: s.server ? this.state.wbs.status : "down",
+    };
+    this.touch();
+    return s;
+  }
+
+  /** 只读摘要：当前 CLI 账号与账号数（侧栏尾巴）。失败只标状态，不弹 toast。 */
+  async refreshWbs() {
+    if (!this.token) return;
+    if (this.wbsBusy) return;
+    this.wbsBusy = true;
+    if (this.state.wbs.status !== "ok") {
+      this.state.wbs = { ...this.state.wbs, status: "loading" };
+      this.touch();
+    }
+    try {
+      const r = await wbsGet<{ activeAccountName?: string; accountCount?: number }>("/api/codebuddy-cli/status", this.token);
+      this.state.wbs = {
+        ...this.state.wbs,
+        status: "ok",
+        cli: maskAccount(String(r.activeAccountName || "")),
+        accountCount: Number(r.accountCount) || 0,
+      };
+    } catch (e) {
+      // 网络抖动不动旧状态；其余（未重启 / 未授权 / 被禁用）一律归 off
+      const status = e instanceof WbsError ? (e.kind === "down" ? "down" : e.kind === "network" ? this.state.wbs.status : "off") : "off";
+      this.state.wbs = { ...this.state.wbs, status };
+    }
+    this.wbsBusy = false;
+    this.touch();
+  }
+  private wbsBusy = false;
+
+  /** 新窗口打开面板（整页比内嵌宽敞）：先换好 Cookie、同步主题，再开 */
+  async openWbsWindow() {
+    try {
+      const s = await this.enterWbs();
+      if (!s.server) { this.toast("workbuddy-switch 服务没有运行", "err"); return; }
+    } catch (e) {
+      this.toast(e instanceof WbsError ? e.message : "面板暂不可用", "err");
+      return;
+    }
+    localStorage.setItem("wb-switch.theme", getTheme());
+    window.open("/wbs/", "_blank");
   }
 
   // ---------- 连接生命周期 ----------
@@ -258,6 +315,7 @@ class Store {
       this.sendSlow("models.list", { backend: "codebuddy" });
       this.sendSlow("backends.list");
       this.sendSlow("update.check");
+      this.refreshWbs();
       if (!this.updTimer) {
         this.updTimer = setInterval(() => this.sendSlow("update.check"), 30 * 60 * 1000);
       }
@@ -283,11 +341,13 @@ class Store {
 
   // ---------- 会话动作 ----------
   openChat(sid: string) {
+    const fromWbs = this.state.view === "wbs";
     this.state.view = "chat";
-    if (this.state.current === sid) { this.touch(); return; }
+    if (this.state.current === sid) { this.touch(); if (fromWbs) this.refreshWbs(); return; }
     this.state.current = sid;
     const s = this.sess(sid);
     this.touch();
+    if (fromWbs) this.refreshWbs();
     // 已存在的会话：takeover（服务端会重绑连接并回放全量历史 + 悬挂 ask）
     this.send("new_session", { session_id: sid, permission_mode: s.info.permission_mode });
   }
@@ -739,9 +799,11 @@ class Store {
     if (!s.info.title) s.info.title = "会话 " + f.session_id.slice(0, 12);
     // 创建即打开：new: 前缀 echo 是客户端约定（bridge 原样回传）
     if (typeof f.echo === "string" && f.echo.startsWith("new:")) {
+      const fromWbs = this.state.view === "wbs";
       this.state.current = f.session_id;
       this.state.view = "chat";
       this.settleNew(f.echo, true);
+      if (fromWbs) this.refreshWbs();
     }
     this.touch();
   }

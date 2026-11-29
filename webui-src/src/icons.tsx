@@ -176,3 +176,21 @@ export const IconSun = ({ size = 16, className }: P) =>
 /** 月亮：切到深色 */
 export const IconMoon = ({ size = 16, className }: P) =>
   base(size, className, <path d="M20 14.5A8.5 8.5 0 0 1 9.5 4a8.5 8.5 0 1 0 10.5 10.5Z" />);
+
+/** 人形：账号与积分（workbuddy-switch 面板） */
+export const IconUser = ({ size = 16, className }: P) =>
+  base(size, className, (
+    <>
+      <circle cx="12" cy="8" r="3.5" />
+      <path d="M5 20c.6-3.6 3.4-5.5 7-5.5s6.4 1.9 7 5.5" />
+    </>
+  ));
+
+/** 外链箭头：新窗口打开 */
+export const IconExternal = ({ size = 16, className }: P) =>
+  base(size, className, (
+    <>
+      <path d="M14 4h6v6M20 4l-9 9" />
+      <path d="M18 13.5V19a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V7a1 1 0 0 1 1-1h5.5" />
+    </>
+  ));

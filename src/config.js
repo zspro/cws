@@ -134,6 +134,15 @@ export const WEBUI_CFG = {
   dir: (cfg.webui && cfg.webui.dir) || 'webui',
 };
 
+// workbuddy-switch 内置面板（src/wbs.js）：enabled 开关、本机 wb-switch 服务地址、
+// 前端产物目录（scripts/build-wbs.mjs 构建到 wbs/）。地址缺省是上游自己的默认端口。
+export const WBS_CFG = {
+  enabled: (cfg.wbs && cfg.wbs.enabled) !== false,
+  url: String((cfg.wbs && cfg.wbs.url) || 'http://127.0.0.1:57890').replace(/\/+$/, ''),
+  dir: (cfg.wbs && cfg.wbs.dir) || 'wbs',
+  token: TOKEN,
+};
+
 // 远程网关（OpenClaw 等）：name -> { url, token, agent }
 export let GATEWAYS = cfg.gateways || {};
 // 网关 token：内联 > secrets.json gateway_tokens[name] > 环境变量

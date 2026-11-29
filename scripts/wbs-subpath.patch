@@ -1,0 +1,58 @@
+diff --git a/src/App.tsx b/src/App.tsx
+index 648a866..d69cee9 100644
+--- a/src/App.tsx
++++ b/src/App.tsx
+@@ -20,7 +20,7 @@ import { Toaster } from "@/components/ui/sonner";
+ import { Switch } from "@/components/ui/switch";
+ import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "@/components/ui/tooltip";
+ import companionTrayIcon from "@/assets/agent-companion-tray.png";
+-import { DEMO_UNAVAILABLE_MESSAGE, demoModeEnabled, pagesDemoHostingEnabled } from "@/lib/demo-mode";
++import { DEMO_UNAVAILABLE_MESSAGE, demoModeEnabled, hashRouterEnabled, pagesDemoHostingEnabled } from "@/lib/demo-mode";
+ import { useSessionsNavEnabled } from "@/lib/nav-prefs";
+ import { changeCompanionEnabled, useCompanionEnabled } from "@/lib/use-companion-enabled";
+ import { useCreditAutoRefresh } from "@/lib/use-credit-auto-refresh";
+@@ -338,7 +338,7 @@ function Layout() {
+ }
+ 
+ export default function App() {
+-  const Router = pagesDemoHostingEnabled ? HashRouter : BrowserRouter;
++  const Router = pagesDemoHostingEnabled || hashRouterEnabled ? HashRouter : BrowserRouter;
+ 
+   return (
+     <TooltipProvider delayDuration={250}>
+diff --git a/src/lib/api.ts b/src/lib/api.ts
+index 1c6aa6a..f437d38 100644
+--- a/src/lib/api.ts
++++ b/src/lib/api.ts
+@@ -213,6 +213,9 @@ function queryString(args?: Record<string, unknown>): string {
+   return text ? `?${text}` : "";
+ }
+ 
++/** 部署在子路径时的 API 前缀（如 "/wbs"），由宿主在构建期注入；缺省为空 = 根路径。 */
++const API_BASE: string = import.meta.env.VITE_WBS_API_BASE ?? "";
++
+ /** 页面当前来源，仅用于错误提示；缺失时返回空串，调用方据此省略括号。 */
+ function currentOrigin(): string {
+   if (typeof window === "undefined") return "";
+@@ -229,8 +232,8 @@ async function httpCall<T>(cmd: string, args?: Record<string, unknown>): Promise
+     // 127.0.0.1 混用都自动跟随），不能写死 127.0.0.1:57890。
+     const url =
+       route.method === "GET"
+-        ? `${route.path}${queryString(args)}`
+-        : route.path;
++        ? `${API_BASE}${route.path}${queryString(args)}`
++        : `${API_BASE}${route.path}`;
+     res = await fetch(url, {
+       method: route.method,
+       headers: { "Content-Type": "application/json" },
+diff --git a/src/lib/demo-mode.ts b/src/lib/demo-mode.ts
+index 3ef8fd2..4a10016 100644
+--- a/src/lib/demo-mode.ts
++++ b/src/lib/demo-mode.ts
+@@ -6,3 +6,6 @@ export const demoModeEnabled =
+ 
+ /** GitHub Pages needs project-relative assets and hash routes; other demo/dev builds do not. */
+ export const pagesDemoHostingEnabled = import.meta.env.VITE_PAGES_DEMO === "1";
++
++/** 宿主把本应用嵌在子路径下时用 hash 路由（BrowserRouter 的路径写死在根上）。 */
++export const hashRouterEnabled = import.meta.env.VITE_WBS_HASH_ROUTER === "1";

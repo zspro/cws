@@ -1,5 +1,5 @@
 // ChatHead.tsx —— 单排顶栏（Pro Navbar）：侧栏开关 / 状态灯+标题 / 停止·终端·齿轮·删除 / 主题 / 新建。
-// 卡西管理台视图时标题固定为"卡西"；会话视图同旧（设置卡收在齿轮里）。
+// 卡西管理台、账号面板视图时标题固定；会话视图同旧（设置卡收在齿轮里）。
 import { useEffect, useState } from "react";
 import { Button, Chip, ComboBox, Input, Label, ListBox, Popover } from "@heroui/react";
 import { Navbar } from "@heroui-pro/react/navbar";
@@ -7,11 +7,14 @@ import { NativeSelect } from "@heroui-pro/react/native-select";
 import { Sidebar } from "@heroui-pro/react/sidebar";
 import { AGENT_OPTIONS, PERM_OPTIONS, getTheme, setTheme, store, useStore } from "../store";
 import { ConfirmDialog } from "./Panels";
-import { IconGear, IconMoon, IconPlus, IconStop, IconSun, IconTerminal, IconTrash, IconWatch } from "../icons";
+import { IconExternal, IconGear, IconMoon, IconPlus, IconStop, IconSun, IconTerminal, IconTrash, IconUser, IconWatch } from "../icons";
 
 export default function ChatHead() {
   const st = useStore();
   const inKx = st.view === "kx";
+  const inWbs = st.view === "wbs";
+  /** 非会话视图（卡西 / 账号面板）：不显示会话工具，右侧多一个「回会话」 */
+  const inPanel = inKx || inWbs;
   const s = st.current ? st.sessions.get(st.current) : null;
   const info = s?.info;
   const [model, setModel] = useState("");
@@ -21,7 +24,7 @@ export default function ChatHead() {
   const codebuddyModels = cb ? (st.backends?.models?.codebuddy || []) : [];
 
   useEffect(() => { setModel(info?.model || ""); }, [st.current, info?.model]);
-  useEffect(() => { if (inKx) setSetOpen(false); }, [inKx]);
+  useEffect(() => { if (inPanel) setSetOpen(false); }, [inPanel]);
 
   const pendingAsk = !!s && s.msgs.some((m) => m.kind === "ask" && !m.answered);
   const dot = pendingAsk ? "dot-ask" : info?.turn_active ? "dot-run" : info?.closed ? "dot-off" : "";
@@ -36,7 +39,17 @@ export default function ChatHead() {
       <Navbar.Content className="w-full min-w-0 gap-2.5">
         <Sidebar.Trigger aria-label="切换侧栏" className="text-muted" />
 
-      {inKx ? (
+      {inWbs ? (
+        <div className="flex min-w-0 items-center gap-2.5">
+          <span className="grid size-6 place-items-center rounded-lg bg-accent/12 text-accent"><IconUser size={14} /></span>
+          <div className="flex min-w-0 flex-col">
+            <span className="text-[14px] font-semibold">账号与积分</span>
+            <span className="truncate text-[12px] text-muted">
+              {"workbuddy-switch" + (st.wbs.server ? " v" + st.wbs.server : "") + " · 切 WorkBuddy / CodeBuddy 账号、看积分"}
+            </span>
+          </div>
+        </div>
+      ) : inKx ? (
         <div className="flex min-w-0 items-center gap-2.5">
           <span className="grid size-6 place-items-center rounded-lg bg-accent/12 text-accent"><IconWatch size={14} /></span>
           <div className="flex min-w-0 flex-col">
@@ -196,7 +209,12 @@ export default function ChatHead() {
         >
           {getTheme() === "dark" ? <IconSun size={15} /> : <IconMoon size={15} />}
         </Button>
-        {inKx ? (
+        {inWbs ? (
+          <Button isIconOnly size="sm" variant="ghost" aria-label="新窗口打开面板" className="text-muted" onPress={() => store.openWbsWindow()}>
+            <IconExternal size={15} />
+          </Button>
+        ) : null}
+        {inPanel ? (
           <Button size="sm" variant="ghost" className="text-muted" onPress={() => store.setView("chat")}>
             回会话
           </Button>

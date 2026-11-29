@@ -177,13 +177,27 @@ export interface KxLogEntry {
   ts?: number;
 }
 
+/** 主区视图：会话聊天 / 卡西管理台 / 账号与积分（内置 workbuddy-switch） */
+export type View = "chat" | "kx" | "wbs";
+
+/** 内置 workbuddy-switch 面板的只读摘要（侧栏尾巴用；明细在面板内嵌页里看） */
+export interface WbsState {
+  /** idle = 还没查；off = cws 未重启或代理被禁用；down = wb-switch 服务没在跑 */
+  status: "idle" | "loading" | "ok" | "down" | "off";
+  /** 当前 CLI 账号（打码） */
+  cli: string;
+  accountCount: number;
+  /** 内置面板版本 / wb-switch 服务版本（"" = 未知） */
+  ui: string;
+  server: string;
+}
+
 export interface AppState {
   connected: boolean;
   /** 首次成功连接后置 true，此后断线仍停留在主界面（重连中） */
   entered: boolean;
   loginErr: string;
-  /** 主区视图：会话聊天 / 卡西管理台 */
-  view: "chat" | "kx";
+  view: View;
   sessions: Map<string, SessionState>;
   current: string | null;
   channels: Channel[];
@@ -198,4 +212,5 @@ export interface AppState {
   update: UpdateState;
   /** 卡西统一流水：启动拉 kx.history 全量，之后吃 kx_log 广播增量 */
   kxLog: KxLogEntry[];
+  wbs: WbsState;
 }

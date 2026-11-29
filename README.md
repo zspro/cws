@@ -68,7 +68,7 @@ claude 后端需要 `claude` CLI 已登录；codex 后端需要 `codex` CLI；co
 
 | 文件 | 内容 | 是否提交 |
 |---|---|---|
-| `config.json` | 端口/CLI 路径/默认后端/限流/超时/webui/**gateways** | 可提交(模板) |
+| `config.json` | 端口/CLI 路径/默认后端/限流/超时/webui/wbs/**gateways** | 可提交(模板) |
 | `channels.json` | 渠道列表（name/label/base_url/protocol/wire_api/model/api_key_env），不含 key | 可提交 |
 | `secrets.json` | `token` / `one_time_tokens` / 渠道 `api_keys` | gitignore，0600 |
 
@@ -168,6 +168,19 @@ xterm.js 镜像同一块屏幕，键盘原样写回——问卡、权限框、�
   （增删改 + 连通测试），保存即写回 config.json/secrets.json。
 - **统一管理上游模型**：渠道增删改、设默认、连通测试（延迟）、拉取上游模型列表、
   每会话渠道/模型热切换。
+- **内置 workbuddy-switch**（账号与积分）：侧栏底部「账号与积分」把本机已装的
+  [workbuddy-switch](https://github.com/changexbc/workbuddy-switch)（WorkBuddy / CodeBuddy 账号
+  切换、积分监控）内嵌进 cws，尾巴显示当前 CLI 账号。
+  - 前端：`node scripts/build-wbs.mjs [版本]` 克隆上游 tag → 打 `scripts/wbs-subpath.patch`
+    （API 前缀 `/wbs` + HashRouter）→ 构建到仓库 `wbs/`（含 `version.json`）。
+  - 服务：`/wbs/` 静态 + `/wbs/api/*` 反代到 `config.json` 的 `wbs.url`（默认
+    `127.0.0.1:57890`，即上游二进制 `workbuddy-switch --port` 的服务，进程独立不归 cws 管）。
+  - 鉴权：wb-switch 的 API 能切账号、导出全部账号，经 cws 一转就对公网可达，所以
+    `/wbs/api/*` 只认 HttpOnly Cookie `cws_wbs`（token 的 HMAC），由 `POST /wbs/session` 用
+    cws token 换取，Cookie 1 年有效。
+  - 上游升级：`npm update -g workbuddy-switch` → 改 `scripts/build-wbs.mjs` 的 `VERSION` →
+    重跑脚本；两端版本不一致时面板会提示。
+  - **面板里切 CodeBuddy CLI 账号会杀掉本机所有 codebuddy CLI 进程（含 cws 会话）。**
 
 ## 帧协议（v0.2 + 扩展）
 

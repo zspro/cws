@@ -10,6 +10,7 @@ import ChatView from "./components/ChatView";
 import Composer from "./components/Composer";
 import { BackendsPanel, ChannelsPanel, NewSessionPanel, ProjectPanel, RemarkPanel } from "./components/Panels";
 import KxView from "./components/KxView";
+import WbsView from "./components/WbsView";
 import TermView from "./components/TermView";
 import UpdatePanel from "./components/UpdatePanel";
 import { BrandMark } from "./icons";
@@ -155,6 +156,8 @@ function Main() {
         <ChatHead />
         {st.view === "kx" ? (
           <KxView />
+        ) : st.view === "wbs" ? (
+          <WbsView />
         ) : st.current ? (
           st.sessions.get(st.current)?.info.backend === "codebuddy-tui" ? (
             <TermView sid={st.current} />

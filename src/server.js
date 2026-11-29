@@ -6,12 +6,20 @@ import crypto from 'node:crypto';
 import { WebSocketServer } from 'ws';
 import { Bridge } from './bridge.js';
 import {
-  TOKEN, ONE_TIME_TOKENS, PORT, WEBUI_CFG, persistOneTimeTokens, gatewayByName,
+  TOKEN, ONE_TIME_TOKENS, PORT, WEBUI_CFG, WBS_CFG, persistOneTimeTokens, gatewayByName,
 } from './config.js';
 import { BASE, log, safeEqual, isValidSid } from './util.js';
+import { createWbsHandler } from './wbs.js';
 
 const bridge = new Bridge();
 const wss = new WebSocketServer({ noServer: true });
+// workbuddy-switch 内置面板：没配 token 就没法给 /wbs/api/* 鉴权，整个面板不开
+const handleWbs = WBS_CFG.enabled && WBS_CFG.token
+  ? createWbsHandler({
+    token: WBS_CFG.token, url: WBS_CFG.url, dir: path.resolve(BASE, WBS_CFG.dir),
+    log: (ev, d) => log(ev, d),
+  })
+  : null;
 
 /**
  * OpenClaw 媒体代理：/oc-media/<gw>/<direction>/<sess>/<id>/<size>?sig=…
@@ -261,6 +269,16 @@ const server = http.createServer((req, res) => {
   }
   if (rawPath === '/mcp-file') {
     bridge.handleMcpFile(req, res);
+    return;
+  }
+  // workbuddy-switch 内置面板（/wbs/ 静态 + /wbs/api/* 反代），鉴权见 wbs.js
+  if (rawPath === '/wbs' || rawPath.startsWith('/wbs/')) {
+    if (!handleWbs) { res.writeHead(404).end('not found'); return; }
+    handleWbs(req, res, rawPath).catch((e) => {
+      log('wbs_err', { err: String(e) });
+      if (!res.headersSent) jsonRes(res, 500, { code: 'internal' });
+      else res.end();
+    });
     return;
   }
   // 插件 HTTP 路径注册表（契约 v2）：先于静态服务命中，前缀匹配交给插件

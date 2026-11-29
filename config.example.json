@@ -18,6 +18,11 @@
     "enabled": true,
     "dir": "webui"
   },
+  "wbs": {
+    "enabled": true,
+    "url": "http://127.0.0.1:57890",
+    "dir": "wbs"
+  },
   "plugins": {
     "pstore": {
       "enabled": false,
