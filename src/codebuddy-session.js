@@ -28,6 +28,10 @@ import {
 
 export function _procEnv(channel, cliUuid) {
   const env = { ...process.env, IS_SANDBOX: '1', CODEBUDDY_IS_SANDBOX: '1' };
+  // PTC/极简模式（默认 agent=ptc，--tool-mode ptc）在 2.183 版 CLI 里被特性开关
+  // 拦截：headless 下缺这个变量时 CLI 只吐一条 error 事件就不干活，网桥端表现为
+  // turn 零输出挂到超时。TUI 有真实终端不触发，headless 必挂，故显式开启。
+  env.CODEBUDDY_CODE_MODE_ENABLED = '1';
   // ptc/minimal 的嵌套审批（REPL 内 await AskUserQuestion/ExitPlanMode）在
   // stream-json 下没有可达 UI，CLI 默认等 10 分钟（6e5ms）才报错。压短成
   // 快速失败，模型会按 CLI 提示把问题写进回复正文（见 _REPL_ASK_GUIDANCE）。
@@ -301,7 +305,7 @@ export class CodebuddySession extends BaseSession {
       await this.start();
     }
     // init 事件到达即算 ready（真 CLI 启动即发 init，无需握手）
-    await Promise.race([this.ready.promise, new Promise((res) => setTimeout(res, 10000))]);
+    await Promise.race([this.ready.promise, new Promise((res) => setTimeout(res, 90000))]);
     // 上一轮运行中切换的权限/agent（pending_mode/pending_agent）：本轮边界
     // 重启进程换参生效
     if ((this.pending_mode || this.pending_agent) && procAlive(this.proc)) {
@@ -310,7 +314,7 @@ export class CodebuddySession extends BaseSession {
       killProcGroupForce(this.proc);
       this.ready_announced = false;
       await this.start();
-      await Promise.race([this.ready.promise, new Promise((res) => setTimeout(res, 10000))]);
+      await Promise.race([this.ready.promise, new Promise((res) => setTimeout(res, 90000))]);
       this.permission_mode = this.launch_mode;
       this.pending_mode = null;
       this.pending_agent = null;
