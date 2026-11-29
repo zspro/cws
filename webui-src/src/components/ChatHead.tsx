@@ -1,11 +1,12 @@
 // ChatHead.tsx —— 单排顶栏（Pro Navbar）：侧栏开关 / 标题 / 停止·终端·齿轮·删除 / 新建。
 // 卡西管理台视图时标题固定为"卡西"；会话视图同旧（设置卡收在齿轮里）。
 import { useEffect, useState } from "react";
-import { Button, Input, Label, Popover } from "@heroui/react";
+import { Button, Chip, ComboBox, Input, Label, ListBox, Popover } from "@heroui/react";
 import { Navbar } from "@heroui-pro/react/navbar";
 import { NativeSelect } from "@heroui-pro/react/native-select";
 import { Sidebar } from "@heroui-pro/react/sidebar";
 import { AGENT_OPTIONS, PERM_OPTIONS, store, useStore } from "../store";
+import { ConfirmDialog } from "./Panels";
 import { IconGear, IconPlus, IconStop, IconTerminal, IconTrash, IconWatch } from "../icons";
 
 export default function ChatHead() {
@@ -15,6 +16,7 @@ export default function ChatHead() {
   const info = s?.info;
   const [model, setModel] = useState("");
   const [setOpen, setSetOpen] = useState(false);
+  const [delOpen, setDelOpen] = useState(false);
   const cb = info?.backend === "codebuddy" || info?.backend === "codebuddy-tui";
   const codebuddyModels = cb ? (st.backends?.models?.codebuddy || []) : [];
 
@@ -41,9 +43,9 @@ export default function ChatHead() {
         <>
           <div className="flex min-w-0 flex-1 items-baseline gap-2" title={meta || undefined}>
             {info.remark ? (
-              <span className="shrink-0 rounded-md bg-accent/12 px-1.5 py-0.5 text-[11px] font-medium text-accent">
+              <Chip size="sm" variant="soft" color="accent" className="shrink-0">
                 {"#" + info.remark}
-              </span>
+              </Chip>
             ) : null}
             <span className="truncate text-[13.5px] font-medium">
               {info.title || "会话 " + info.session_id.slice(0, 12)}
@@ -114,23 +116,43 @@ export default function ChatHead() {
                   <div className="flex flex-col gap-1.5">
                     <Label className="text-[11px] text-muted">模型</Label>
                     <div className="flex min-w-0 items-center gap-1.5">
-                      <Input
-                        className="h-9.5 min-w-0 flex-1 text-[12.5px]"
-                        placeholder={cb && codebuddyModels.length ? "选择或输入模型" : "模型"}
-                        title={model || "模型"}
-                        value={model}
-                        onChange={(e) => setModel(e.target.value)}
-                        onKeyDown={(e) => { if (e.key === "Enter") store.applyModel(info.session_id, "", model); }}
-                        list="codebuddy-models-head"
-                      />
+                      {cb && codebuddyModels.length > 0 ? (
+                        <ComboBox
+                          className="min-w-0 flex-1 text-[12.5px]"
+                          fullWidth
+                          allowsCustomValue
+                          menuTrigger="input"
+                          inputValue={model}
+                          onInputChange={setModel}
+                          onSelectionChange={(key) => {
+                            if (key != null) store.applyModel(info.session_id, "", String(key));
+                          }}
+                        >
+                          <ComboBox.InputGroup className="h-9.5">
+                            <Input placeholder="选择或输入模型" />
+                            <ComboBox.Trigger />
+                          </ComboBox.InputGroup>
+                          <ComboBox.Popover>
+                            <ListBox>
+                              {codebuddyModels.map((m) => (
+                                <ListBox.Item key={m} id={m} textValue={m}>{m}<ListBox.ItemIndicator /></ListBox.Item>
+                              ))}
+                            </ListBox>
+                          </ComboBox.Popover>
+                        </ComboBox>
+                      ) : (
+                        <Input
+                          className="h-9.5 min-w-0 flex-1 text-[12.5px]"
+                          placeholder="模型"
+                          title={model || "模型"}
+                          value={model}
+                          onChange={(e) => setModel(e.target.value)}
+                          onKeyDown={(e) => { if (e.key === "Enter") store.applyModel(info.session_id, "", model); }}
+                        />
+                      )}
                       <Button size="sm" variant="secondary" onPress={() => store.applyModel(info.session_id, "", model)}>
                         应用
                       </Button>
-                      {cb && codebuddyModels.length > 0 && (
-                        <datalist id="codebuddy-models-head">
-                          {codebuddyModels.map((m) => <option key={m} value={m} />)}
-                        </datalist>
-                      )}
                     </div>
                   </div>
                   <div className="text-[11px] leading-relaxed text-muted">
@@ -145,11 +167,7 @@ export default function ChatHead() {
               variant="ghost"
               aria-label="删除会话"
               className="text-muted hover:text-danger"
-              onPress={() => {
-                if (confirm("删除会话 " + info.session_id + "？（服务端记录清除）")) {
-                  store.dropSession(info.session_id);
-                }
-              }}
+              onPress={() => setDelOpen(true)}
             >
               <IconTrash size={15} />
             </Button>
@@ -169,6 +187,16 @@ export default function ChatHead() {
       </div>
       </Navbar.Content>
       </Navbar.Header>
+      {info && (
+        <ConfirmDialog
+          open={delOpen}
+          onOpenChange={setDelOpen}
+          title={"删除会话 " + info.session_id + "？"}
+          body="服务端记录一并清除，进行中的轮次会被中断。"
+          confirmLabel="删除"
+          onConfirm={() => store.dropSession(info.session_id)}
+        />
+      )}
     </Navbar>
   );
 }

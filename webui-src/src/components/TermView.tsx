@@ -3,6 +3,7 @@
 // 为什么不做成聊天气泡：TUI 自己就是审批宿主（问卡 / 权限框 / 斜杠命令都在
 // 终端里），任何"解析 TUI 输出再渲染成卡片"的做法都会立刻和 CLI 改版脱节。
 import { useEffect, useRef, useState } from "react";
+import { Chip, Spinner } from "@heroui/react";
 import { Terminal } from "@xterm/xterm";
 import { FitAddon } from "@xterm/addon-fit";
 import "@xterm/xterm/css/xterm.css";
@@ -87,7 +88,7 @@ export default function TermView({ sid }: { sid: string }) {
   return (
     <div className="relative flex min-h-0 flex-1 flex-col gap-2 px-3 pb-4 pt-3 sm:px-5">
       <div className="flex flex-wrap items-center gap-2 text-[11.5px] text-muted">
-        <span className="rounded-md bg-foreground/8 px-1.5 py-0.5 font-mono text-[10px] font-semibold text-foreground">TUI</span>
+        <Chip size="sm" variant="soft" className="font-mono text-[10px] font-semibold">TUI</Chip>
         <span className="font-mono">
           {info?.agent_mode || "ptc"} · {info?.permission_mode || "default"}
           {info?.model ? " · " + info.model : ""}
@@ -97,7 +98,8 @@ export default function TermView({ sid }: { sid: string }) {
       </div>
       <div className="term-host min-h-0 flex-1 overflow-hidden rounded-2xl bg-[#12161c]" ref={boxRef} />
       {booting && (
-        <div className="pointer-events-none absolute left-1/2 top-1/2 -translate-x-1/2 -translate-y-1/2 text-[12px] tracking-wide text-[#6b7889]">
+        <div className="pointer-events-none absolute left-1/2 top-1/2 flex -translate-x-1/2 -translate-y-1/2 items-center gap-2 text-[12px] tracking-wide text-[#6b7889]">
+          <Spinner size="sm" color="current" />
           终端启动中…
         </div>
       )}

@@ -1,5 +1,5 @@
 // UpdatePanel.tsx —— GitHub 自更新面板：检查远端 / 查看落后提交 / 一键拉取。
-import { Button } from "@heroui/react";
+import { Button, ScrollShadow } from "@heroui/react";
 import { store, useStore } from "../store";
 import { Shell } from "./Panels";
 
@@ -16,9 +16,9 @@ export default function UpdatePanel() {
       {u.behind > 0 ? (
         <>
           <div className="text-[12.5px] text-muted">落后 {u.behind} 个提交，拉取后：</div>
-          <div className="cws-scroll flex max-h-[240px] flex-col gap-1 overflow-auto rounded-lg border border-separator bg-surface-secondary/50 p-2.5">
+          <ScrollShadow className="flex max-h-[240px] flex-col gap-1 rounded-lg border border-separator bg-surface-secondary/50 p-2.5">
             {u.commits.map((c) => <div className="font-mono text-[11.5px]" key={c}>{c}</div>)}
-          </div>
+          </ScrollShadow>
         </>
       ) : u.lastCheck ? (
         <div className="text-[12.5px] text-muted">已是最新（{new Date(u.lastCheck).toLocaleTimeString()} 检查过）。</div>

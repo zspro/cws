@@ -3,14 +3,14 @@
 // kx_log 广播增量（手表的自转/工具行也在这里出现）。发消息走 kx.chat agent
 // 形态，服务端入流水并广播，本端不本地追加——kx_reply 只管 ok/error 清忙。
 import { useEffect, useRef, useState } from "react";
-import { Button } from "@heroui/react";
+import { Button, Spinner } from "@heroui/react";
 import { ChatMessage } from "@heroui-pro/react/chat-message";
 import { ChatTool } from "@heroui-pro/react/chat-tool";
 import { EmptyState } from "@heroui-pro/react/empty-state";
+import { Markdown } from "@heroui-pro/react/markdown";
 import { ModelSelector, type ModelSelectorModel } from "@heroui-pro/react/model-selector";
 import { PromptInput } from "@heroui-pro/react/prompt-input";
 import { store, useStore } from "../store";
-import { md } from "../markdown";
 import type { KxLogEntry } from "../types";
 import { IconWatch } from "../icons";
 import { modelIcon } from "../model-icons";
@@ -44,7 +44,7 @@ function Entry({ e }: { e: KxLogEntry }) {
         <ChatMessage.Avatar alt="卡西" fallback="卡" className="bg-accent/15 text-accent" />
         <ChatMessage.Body>
           <ChatMessage.Content>
-            <div className="md" dangerouslySetInnerHTML={{ __html: md(e.text) }} />
+            <Markdown>{e.text}</Markdown>
           </ChatMessage.Content>
         </ChatMessage.Body>
       </ChatMessage.Assistant>
@@ -140,11 +140,7 @@ export default function KxView() {
           {st.kxLog.map((e, i) => <Entry key={e.eid || "i" + i} e={e} />)}
           {busy ? (
             <div className="flex items-center gap-2 px-1 text-[12.5px] text-muted">
-              <span className="flex items-center gap-1">
-                <i className="cws-dot size-1 rounded-full bg-muted" />
-                <i className="cws-dot size-1 rounded-full bg-muted" style={{ animationDelay: ".2s" }} />
-                <i className="cws-dot size-1 rounded-full bg-muted" style={{ animationDelay: ".4s" }} />
-              </span>
+              <Spinner size="sm" color="current" />
               卡西执行中…
             </div>
           ) : null}

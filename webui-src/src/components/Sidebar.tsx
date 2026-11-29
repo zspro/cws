@@ -4,8 +4,10 @@
 import { Button, Chip } from "@heroui/react";
 import { Sidebar } from "@heroui-pro/react/sidebar";
 import type { Key } from "react";
+import { useState } from "react";
 import { BACKEND_LETTER, store, useStore } from "../store";
 import type { Project, SessionState } from "../types";
+import { ConfirmDialog } from "./Panels";
 import { IconGear, IconNote, IconPlus, IconStack, IconSync, IconTrash, IconWatch } from "../icons";
 
 function sortedSessions(map: Map<string, SessionState>): SessionState[] {
@@ -19,6 +21,7 @@ function SessItem({ s, cur }: { s: SessionState; cur: string | null }) {
   const title = info.remark || info.title || "会话 " + info.session_id.slice(0, 12);
   const meta = (info.model || info.channel || info.backend)
     + (info.closed ? " · 已关闭" : info.lazy ? " · 待唤醒" : "");
+  const [delOpen, setDelOpen] = useState(false);
   return (
     <Sidebar.MenuItem
       id={"chat:" + info.session_id}
@@ -68,11 +71,19 @@ function SessItem({ s, cur }: { s: SessionState; cur: string | null }) {
         <Sidebar.MenuAction
           aria-label="删除会话"
           className="hover:text-danger"
-          onPress={() => { if (confirm("删除会话 " + info.session_id + "？（服务端记录清除）")) store.dropSession(info.session_id); }}
+          onPress={() => setDelOpen(true)}
         >
           <IconTrash size={13} />
         </Sidebar.MenuAction>
       </Sidebar.MenuActions>
+      <ConfirmDialog
+        open={delOpen}
+        onOpenChange={setDelOpen}
+        title={"删除会话 " + info.session_id + "？"}
+        body="服务端记录一并清除。"
+        confirmLabel="删除"
+        onConfirm={() => store.dropSession(info.session_id)}
+      />
     </Sidebar.MenuItem>
   );
 }
@@ -170,22 +181,23 @@ function NavHeader() {
   const st = useStore();
   return (
     <Sidebar.Header>
-      <button
-        onClick={() => store.setView("kx")}
-        title="卡西"
+      <Button
+        fullWidth
+        variant="ghost"
         className={
-          "flex w-full items-center gap-2.5 rounded-xl px-2 py-2 text-left transition-colors "
-          + (st.view === "kx" ? "bg-accent/12" : "hover:bg-foreground/5")
+          "justify-start gap-2.5 rounded-xl px-2 py-2 text-left font-normal "
+          + (st.view === "kx" ? "bg-accent/12" : "")
         }
+        onPress={() => store.setView("kx")}
       >
         <span className="grid size-8 shrink-0 place-items-center rounded-full bg-accent/12 text-accent">
           <IconWatch size={16} />
         </span>
         <span className="flex min-w-0 flex-col">
           <span className="text-[13px] font-semibold">卡西</span>
-          <span className="truncate text-[11px] text-muted">桥管理助手 · 自动运维</span>
+          <span className="truncate text-[11px] font-normal text-muted">桥管理助手 · 自动运维</span>
         </span>
-      </button>
+      </Button>
       <Button size="sm" variant="primary" fullWidth onPress={() => store.setModal({ kind: "project" })}>
         ＋ 新建项目
       </Button>

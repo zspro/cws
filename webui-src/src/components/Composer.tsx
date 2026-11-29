@@ -1,6 +1,7 @@
 // Composer.tsx —— 输入区：PromptInput 承载自动增高、Enter 发送、
 // 粘贴/拖入图片（claude / codebuddy，≤3 张 × 6MB）、运行中变停止按钮。
 import { useState } from "react";
+import { Button } from "@heroui/react";
 import { PromptInput } from "@heroui-pro/react/prompt-input";
 import { ModelSelector } from "@heroui-pro/react/model-selector";
 import type { ModelSelectorModel } from "@heroui-pro/react/model-selector";
@@ -153,13 +154,14 @@ export default function Composer() {
       {askUnreachable && (
         <div className="mb-2 flex flex-wrap items-center gap-2 rounded-lg border border-warning/30 bg-warning/10 px-3 py-2 text-[12.5px] text-warning">
           <span>PTC / 极简模式的问卡、权限框在对话视图里弹不出来</span>
-          <button
-            type="button"
-            className="rounded-md border border-warning/40 px-2 py-0.5 font-medium transition-colors hover:bg-warning/15"
-            onClick={() => store.switchBackend(s.info.session_id, "codebuddy-tui")}
+          <Button
+            size="sm"
+            variant="secondary"
+            className="border-warning/40 bg-transparent text-warning hover:bg-warning/15"
+            onPress={() => store.switchBackend(s.info.session_id, "codebuddy-tui")}
           >
             切到终端
-          </button>
+          </Button>
         </div>
       )}
 
@@ -200,14 +202,16 @@ export default function Composer() {
                       className="relative block size-14 overflow-hidden rounded-lg border border-border bg-surface-secondary"
                     >
                       <img src={im.url} alt={im.name} className="size-full object-cover" />
-                      <button
-                        type="button"
+                      <Button
+                        isIconOnly
+                        size="sm"
+                        variant="ghost"
                         aria-label={"移除 " + im.name}
-                        onClick={() => setImages((prev) => prev.filter((_, j) => j !== i))}
-                        className="absolute right-0.5 top-0.5 grid size-4 place-items-center rounded-full bg-foreground/70 text-background transition-colors hover:bg-danger"
+                        onPress={() => setImages((prev) => prev.filter((_, j) => j !== i))}
+                        className="absolute right-0.5 top-0.5 size-4 min-w-0 rounded-full bg-foreground/70 text-background hover:bg-danger"
                       >
                         <IconX size={10} />
-                      </button>
+                      </Button>
                     </span>
                   ))}
                 </div>

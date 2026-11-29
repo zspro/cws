@@ -7,8 +7,8 @@ import { ApprovalCard, type ApprovalCardQuestion } from "@heroui-pro/react/appro
 import { ChatMessage } from "@heroui-pro/react/chat-message";
 import { ChatTool } from "@heroui-pro/react/chat-tool";
 import { EmptyState } from "@heroui-pro/react/empty-state";
+import { Markdown } from "@heroui-pro/react/markdown";
 import { store, useStore } from "../store";
-import { md } from "../markdown";
 import ToolDetail, { detailSummary } from "./ToolDetail";
 import type { AskFrame, Msg, SessionState } from "../types";
 import { IconCheck, IconChevron, IconFile, IconPencil, IconTerminal, IconX } from "../icons";
@@ -88,7 +88,7 @@ const MsgItem = memo(function MsgItem({ m }: { m: Msg }) {
         <ChatMessage.Avatar alt="助手" fallback="C" className="bg-accent/12 text-accent" />
         <ChatMessage.Body>
           <ChatMessage.Content>
-            <div className="md" dangerouslySetInnerHTML={{ __html: md(m.text) }} />
+            <Markdown>{m.text}</Markdown>
           </ChatMessage.Content>
         </ChatMessage.Body>
       </ChatMessage.Assistant>
@@ -371,7 +371,7 @@ export default function ChatView() {
             <ChatMessage.Avatar alt="助手" fallback="C" className="bg-accent/12 text-accent" />
             <ChatMessage.Body>
               <ChatMessage.Content>
-                <div className="md" dangerouslySetInnerHTML={{ __html: md(s.streaming) }} />
+                <Markdown>{s.streaming}</Markdown>
               </ChatMessage.Content>
             </ChatMessage.Body>
           </ChatMessage.Assistant>
