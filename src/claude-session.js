@@ -6,13 +6,25 @@ import path from 'node:path';
 import process from 'node:process';
 import readline from 'node:readline';
 import crypto from 'node:crypto';
+import { fileURLToPath } from 'node:url';
 import { BaseSession } from './base-session.js';
 import {
-  CLAUDE_BIN, ALLOWED_TOOLS, PERMISSION_MODE, ASK_TIMEOUT, REAP_ON_DETACH, channelByName,
+  CLAUDE_BIN, ALLOWED_TOOLS, PERMISSION_MODE, ASK_TIMEOUT, REAP_ON_DETACH, PORT, channelByName,
 } from './config.js';
 import {
   log, briefOf, detailOf as _detailOf, spawnDetached, killProcGroup, killProcGroupForce, waitProc, procAlive,
 } from './util.js';
+
+// 发文件给用户走自家 MCP 的 share_file（src/mcp-ask.js → POST /mcp-file）。
+// 只开 share_file：claude 有原生 AskUserQuestion（--permission-prompt-tool stdio），
+// ask_user 是给 codebuddy REPL 用的，这里禁掉免得模型两条问卡通道混用。
+const MCP_SHARE_TOOL = 'mcp__cwsask__share_file';
+const MCP_ASK_TOOL = 'mcp__cwsask__ask_user';
+const _FILE_LINK_GUIDANCE =
+  '【发文件给用户】要交付文件时调用 MCP 工具 share_file（工具全名 ' + MCP_SHARE_TOOL + '），' +
+  '不要用代码块贴文件内容。发布成功后，把返回的下载链接单独占一行、原样写进回复正文：' +
+  '不要放进代码围栏、不要加反引号、不要加粗、不要和别的字挤在同一行——' +
+  '客户端靠这一行渲染成可点的文件下载卡片，格式错了用户就点不到。';
 
 function _procEnv(channel) {
   const env = { ...process.env, IS_SANDBOX: '1' };
@@ -63,8 +75,40 @@ export class ClaudeSession extends BaseSession {
     return p;
   }
 
+  /**
+   * --mcp-config：把 cwsask（share_file）挂进 CLI，返回配置文件路径；拿不到密钥返回 null。
+   * 配置里带 bridge 的共享密钥，同 _writeChannelSettings 落 0600 文件，不进 argv（ps 可见）。
+   */
+  _writeMcpConfig() {
+    const secret = this.bridge && this.bridge.mcpAskSecret;
+    if (!secret) return null;
+    let script;
+    try { script = fileURLToPath(new URL('./mcp-ask.js', import.meta.url)); } catch { return null; }
+    const cfg = {
+      mcpServers: {
+        cwsask: {
+          command: process.execPath,
+          args: [script],
+          env: {
+            CWS_ASK_URL: 'http://127.0.0.1:' + PORT + '/mcp-ask',
+            CWS_ASK_SECRET: secret,
+            CWS_ASK_SESSION: this.id,
+          },
+        },
+      },
+    };
+    const p = path.join(this.data_dir, 'mcp-config.json');
+    fs.mkdirSync(this.data_dir, { recursive: true });
+    fs.writeFileSync(p, JSON.stringify(cfg), { mode: 0o600 });
+    fs.chmodSync(p, 0o600);
+    return p;
+  }
+
   _buildArgs() {
     const useResume = (this.resume_flag || this.started_once) && this._hasHistory();
+    const mcpCfg = this._writeMcpConfig();
+    const tools = ALLOWED_TOOLS.split(',');
+    if (mcpCfg) tools.push(MCP_SHARE_TOOL);
     // 不带 argv0（同 codebuddy-session：多出的二进制名会被 CLI 当成位置参数 prompt）
     const args = [
       '-p',
@@ -73,10 +117,17 @@ export class ClaudeSession extends BaseSession {
       '--include-partial-messages',
       '--verbose',
       '--permission-mode', this.launch_mode,
-      '--allowed-tools', ...ALLOWED_TOOLS.split(','),
+      '--allowed-tools', ...tools,
       '--permission-prompt-tool', 'stdio',
       '--allow-dangerously-skip-permissions',
     ];
+    // --mcp-config / --disallowed-tools 是变长参数：每组后面紧跟一个 -- 开头的
+    // 选项，才不会把后续参数吞进去。
+    if (mcpCfg) {
+      args.push('--mcp-config', mcpCfg);
+      args.push('--disallowed-tools', MCP_ASK_TOOL);
+      args.push('--append-system-prompt', _FILE_LINK_GUIDANCE);
+    }
     if (this.channel !== null) {
       const envObj = {
         env: {
