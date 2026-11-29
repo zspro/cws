@@ -111,7 +111,8 @@ export default function KxView() {
 
   const call = async (text: string) => {
     const t = text.trim();
-    if (!t || busy) return;    setInput("");
+    if (!t || busy) return;
+    setInput("");
     setBusy(true);
     const r = await store.kxCall({
       agent: true, text: t,
@@ -130,8 +131,8 @@ export default function KxView() {
             <EmptyState className="pt-[12vh]">
               <EmptyState.Header>
                 <EmptyState.Media variant="icon"><IconWatch size={20} /></EmptyState.Media>
-                <EmptyState.Title className="font-serif text-[clamp(24px,5vw,32px)]">卡西</EmptyState.Title>
-                <EmptyState.Description className="leading-loose">
+                <EmptyState.Title className="text-[clamp(22px,4vw,28px)] font-semibold tracking-tight">卡西</EmptyState.Title>
+                <EmptyState.Description className="text-[14px] leading-relaxed">
                   桥的自动管理助手——查状态、开会话、测渠道、拉更新，说一句话，剩下的交给它。
                 </EmptyState.Description>
               </EmptyState.Header>
@@ -139,7 +140,7 @@ export default function KxView() {
           ) : null}
           {st.kxLog.map((e, i) => <Entry key={e.eid || "i" + i} e={e} />)}
           {busy ? (
-            <div className="flex items-center gap-2 px-1 text-[12.5px] text-muted">
+            <div className="flex items-center gap-2 px-1 text-[13px] text-muted">
               <Spinner size="sm" color="current" />
               卡西执行中…
             </div>
@@ -204,7 +205,7 @@ export default function KxView() {
             </PromptInput.Content>
             <PromptInput.Toolbar>
               <PromptInput.ToolbarStart>
-                <span className="text-[11.5px] text-muted">卡西</span>
+                <span className="text-[12px] text-muted">卡西</span>
               </PromptInput.ToolbarStart>
               <PromptInput.ToolbarEnd>
                 <PromptInput.Send />
@@ -212,7 +213,7 @@ export default function KxView() {
             </PromptInput.Toolbar>
           </PromptInput.Shell>
           <PromptInput.Footer>
-            <span className="text-[11.5px] text-muted">
+            <span className="text-[12px] text-muted">
               {st.connected
                 ? "流水与手表端同步 · 卡西在服务端执行桥管理工具，破坏性操作它会先确认"
                 : "连接已断开，正在重连…"}

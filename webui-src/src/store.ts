@@ -18,6 +18,18 @@ export const PERM_OPTIONS: Record<Backend, [string, string][]> = {
   openclaw: [["read-only", "只读"], ["guarded", "守护"], ["workspace", "工作区"], ["full", "完全"]],
 };
 
+export type Theme = "dark" | "light";
+export function getTheme(): Theme {
+  return localStorage.getItem("cws_theme") === "light" ? "light" : "dark";
+}
+/** 主题类挂在 <html>：index.html 里有一段同步脚本在首帧前做同样的事，避免闪一下浅色 */
+export function setTheme(t: Theme) {
+  localStorage.setItem("cws_theme", t);
+  document.documentElement.classList.toggle("dark", t === "dark");
+  document.documentElement.classList.toggle("light", t !== "dark");
+  store.touch();
+}
+
 export const BACKEND_LETTER: Record<Backend, string> = { claude: "C", codex: "X", codebuddy: "B", "codebuddy-tui": "T", openclaw: "O" };
 
 /** codebuddy --agent 内置 agent 模式（值来自服务端 backends.agents，这里是展示名） */
@@ -73,6 +85,13 @@ class Store {
   private kxWaiters = new Map<string, (f: Frame) => void>();
   /** 自更新巡检定时器（登录一次即可） */
   private updTimer: ReturnType<typeof setInterval> | null = null;
+  /** 新建会话的在途请求：echo -> 结算函数（session_ready / session_queued / error / 超时） */
+  private pendingNew = new Map<string, { inner: string; outer: string | null; done: (ok: boolean) => void }>();
+  private token = "";
+  /** 慢车道：独立连接，专门跑耗时动作（git fetch / 上游探测 / spawn CLI） */
+  private slow: Api | null = null;
+  private slowQueue: { action: string; params: Frame }[] = [];
+  private slowEcho = new Set<string>();
 
   constructor() {
     try { this.marks = JSON.parse(localStorage.getItem("cws_marks") || "{}"); } catch { this.marks = {}; }
@@ -82,7 +101,7 @@ class Store {
   subscribe = (fn: () => void) => { listeners.add(fn); return () => listeners.delete(fn); };
   getSnapshot = () => this.state;
 
-  private touch() {
+  touch() {
     this.state = { ...this.state };
     listeners.forEach((fn) => fn());
   }
@@ -137,6 +156,55 @@ class Store {
     return this.api ? this.api.send(action, params) : null;
   }
 
+  /** 慢动作走独立连接：服务端把同一连接的上行帧串行路由，git fetch（最长 45s）、
+   *  上游探测、spawn CLI 排在前面时，后面的 new_session / send 全部干等——
+   *  表现就是「点创建没反应」。这条连接不带 session_id，不会把会话抢绑过去；
+   *  只放行 echo 对得上在途请求的应答帧，广播原样丢弃。 */
+  sendSlow(action: string, params: Frame = {}) {
+    this.slowQueue.push({ action, params });
+    if (!this.slow) {
+      this.slow = new Api(
+        (f) => this.onSlowFrame(f),
+        (connected) => { if (connected) this.flushSlow(); },
+      );
+      this.slow.connect(this.token);
+    } else {
+      this.flushSlow();
+    }
+  }
+
+  private flushSlow() {
+    const api = this.slow;
+    if (!api || !api.ready) return;
+    // 被同秒内新请求顶替的旧巡检就不重发了
+    while (this.slowQueue.length) {
+      const { action, params } = this.slowQueue.shift()!;
+      const echo = api.send(action, params);
+      if (!echo) { this.slowQueue.unshift({ action, params }); return; }
+      this.slowEcho.add(echo);
+      setTimeout(() => {
+        this.slowEcho.delete(echo);
+        this.idleSlow();
+      }, 120_000);
+    }
+  }
+
+  private onSlowFrame(f: Frame) {
+    const echo = typeof f.echo === "string" ? f.echo : "";
+    if (!echo || !this.slowEcho.has(echo)) return;
+    this.slowEcho.delete(echo);
+    this.handleFrame(f);
+    this.idleSlow();
+  }
+
+  /** 没有在途慢请求就拆掉慢车道（省一条长轮询连接，下次用到再开） */
+  private idleSlow() {
+    if (this.slow && !this.slowEcho.size && !this.slowQueue.length) {
+      this.slow.destroy();
+      this.slow = null;
+    }
+  }
+
   setModal(m: ModalState) { this.state.modal = m; this.touch(); }
 
   /** 主区视图切换：卡西管理台 ↔ 会话聊天（进会话自动回聊天） */
@@ -158,6 +226,7 @@ class Store {
   login(token: string) {
     if (!token) return;
     sessionStorage.setItem("cws_token", token);
+    this.token = token;
     if (!this.api) {
       this.api = new Api(
         (f) => this.handleFrame(f),
@@ -173,11 +242,10 @@ class Store {
     if (connected) {
       this.state.entered = true;
       this.state.loginErr = "";
+      // 快的、要绑连接的走主链
       this.send("channels.list");
       this.send("sessions.list");
       this.send("projects.list");
-      this.send("models.list", { backend: "codebuddy" });
-      this.send("backends.list"); // 内置模型表（codebuddy --help 解析），会话模型下拉的「内置」组
       this.send("kx.history");
       this.send("sessions.sync", { marks: this.marks, attach: this.state.current || undefined });
       // 直达会话：?sid=xxx 自动打开
@@ -185,10 +253,13 @@ class Store {
         this.openChat(this.pendingSid);
       }
       this.pendingSid = null;
-      // 自更新巡检：连接即查一次，此后每 30 分钟
+      // 慢的全部甩到慢车道：内置模型表（codebuddy --help）、自更新巡检
+      // （连接即查一次，此后每 30 分钟）
+      this.sendSlow("models.list", { backend: "codebuddy" });
+      this.sendSlow("backends.list");
+      this.sendSlow("update.check");
       if (!this.updTimer) {
-        this.send("update.check");
-        this.updTimer = setInterval(() => this.send("update.check"), 30 * 60 * 1000);
+        this.updTimer = setInterval(() => this.sendSlow("update.check"), 30 * 60 * 1000);
       }
     } else if (!this.state.entered) {
       this.state.loginErr = "连接失败：Token 无效或服务不可达，将持续重试…";
@@ -241,36 +312,58 @@ class Store {
     this.send("projects.delete", { id });
   }
 
+  /** 新建会话：等桥端确认（session_ready / session_queued）才算成功。
+   *  以前是「先切到会话、先关弹窗」，断线、非法 ID、后端拉不起来时用户面对的是一个
+   *  服务端根本不存在的幻影会话；现在失败就留在弹窗里并给出原因。 */
   createSession(fields: {
     session_id?: string; backend: Backend; channel?: string; model?: string;
     permission_mode: string; agent_mode?: string; gateway?: string; remote_key?: string; project?: string;
-  }) {
-    if (!this.api) return;
-    const echo = this.api.newEcho();
-    const sid = fields.session_id?.trim() || undefined;
-    if (sid) this.sess(sid).info.project = fields.project || ""; // 预建占位 + 归属立刻写上
-    // 服务端分配 sid 的情况：按 echo 记住归属，session_ready 回来时补上
-    // （不补的话侧栏先把新会话挂进「未分类」，要等 sessions.list 刷新才归位）
-    this.pendingProject.set(echo, fields.project || "");
-    this.send("new_session", {
-      session_id: sid, backend: fields.backend,
+  }): Promise<boolean> {
+    const sid = fields.session_id?.trim() || "";
+    if (sid && !/^[A-Za-z0-9_-]{1,64}$/.test(sid)) {
+      this.toast("会话 ID 只能用字母、数字、-、_，最长 64 位", "err");
+      return Promise.resolve(false);
+    }
+    if (!this.api?.ready) {
+      this.toast("未连接服务，正在重连…请稍后再试", "err");
+      return Promise.resolve(false);
+    }
+    const inner = this.api.newEcho();
+    const outer = this.send("new_session", {
+      session_id: sid || undefined, backend: fields.backend,
       channel: fields.channel || undefined, model: fields.model?.trim() || undefined,
       permission_mode: fields.permission_mode,
       agent_mode: fields.agent_mode || undefined,
-      gateway: fields.gateway?.trim() || undefined, remote_key: fields.remote_key?.trim() || undefined,
+      ...(fields.backend === "openclaw" ? {
+        gateway: fields.gateway?.trim() || undefined, remote_key: fields.remote_key?.trim() || undefined,
+      } : {}),
       project: fields.project || undefined,
-      echo,
+      echo: inner,
     });
-    // 指定 sid 的创建直接进入（session_ready 会带着 new:echo 再确认一次）
-    if (sid) { this.state.current = sid; }
-    this.state.view = "chat";
-    this.state.modal = null;
-    this.touch();
+    if (!outer) return Promise.resolve(false);
+    // 服务端分配 sid 的情况：按 echo 记住归属，session_ready 回来时补上
+    // （不补的话侧栏先把新会话挂进「未分类」，要等 sessions.list 刷新才归位）
+    this.pendingProject.set(inner, fields.project || "");
+    return new Promise<boolean>((resolve) => {
+      const timer = setTimeout(() => settle(false, "创建超时，服务端没有响应，请重试"), 30_000);
+      const settle = (ok: boolean, msg?: string) => {
+        clearTimeout(timer);
+        this.pendingNew.delete(inner);
+        if (!ok && msg) this.toast(msg, "err");
+        resolve(ok);
+      };
+      this.pendingNew.set(inner, { inner, outer, done: settle });
+    });
   }
 
   sendText(text: string, images?: ImgAttachment[]) {
     const sid = this.state.current;
     if (!sid || !text.trim()) return false;
+    if (!this.api?.ready) {
+      // 不清空输入框：文字留在原地，连上再发
+      this.toast("未连接服务，正在重连…消息没有发出", "err");
+      return false;
+    }
     const s = this.sess(sid);
     if (images && images.length && !["claude", "codebuddy"].includes(s.info.backend)) {
       this.toast("仅 claude / codebuddy 后端支持发送图片", "err");
@@ -337,14 +430,14 @@ class Store {
     if (!this.api?.ready || this.state.update.checking) return;
     this.state.update.checking = true;
     this.touch();
-    this.send("update.check");
+    this.sendSlow("update.check");
   }
 
   applyUpdate() {
     if (!this.api?.ready || this.state.update.applying) return;
     this.state.update.applying = true;
     this.touch();
-    this.send("update.apply");
+    this.sendSlow("update.apply");
   }
 
   // ---------- 卡西（桥管理助手）代理 ----------
@@ -380,6 +473,7 @@ class Store {
         if (typeof f.echo === "string" && this.pendingProject.has(f.echo)) {
           s.info.project = this.pendingProject.get(f.echo) || ""; // 排队中也挂对项目，ready 时再清
         }
+        this.settleNew(f.echo, true);
         this.touch();
         break;
       }
@@ -613,6 +707,15 @@ class Store {
     }
   }
 
+  /** 新建会话在途请求的结算入口：inner 是 params.echo（桥端回传），outer 是外层 echo
+   *  （校验失败的 error 帧在换 echo 之前就回了，带的是外层） */
+  private settleNew(echo: unknown, ok: boolean) {
+    if (typeof echo !== "string") return;
+    const p = this.pendingNew.get(echo) || (echo.startsWith("e")
+      ? [...this.pendingNew.values()].find((x) => x.outer === echo) : undefined);
+    if (p) p.done(ok);
+  }
+
   private onSessionReady(f: Frame) {
     const s = this.sess(f.session_id);
     Object.assign(s.info, {
@@ -637,6 +740,8 @@ class Store {
     // 创建即打开：new: 前缀 echo 是客户端约定（bridge 原样回传）
     if (typeof f.echo === "string" && f.echo.startsWith("new:")) {
       this.state.current = f.session_id;
+      this.state.view = "chat";
+      this.settleNew(f.echo, true);
     }
     this.touch();
   }
@@ -772,7 +877,23 @@ class Store {
       if (f.code === "ask_timeout") { this.toast("询问已超时自动拒绝", "err"); this.touch(); return; }
     }
     if (f.code === "busy") { this.toast(f.session_id + " 正在运行，请稍候", "err"); return; }
-    this.toast((f.code || "error") + (f.message ? "：" + f.message : ""), "err");
+    // 新建会话失败：关掉在途请求的 busy 态（原因下面照常弹）
+    this.settleNew(f.echo, false);
+    const ERR_TEXT: Record<string, string | ((f: Frame) => string)> = {
+      bad_session_id: "会话 ID 只能用字母、数字、-、_，最长 64 位",
+      bad_channel: (x) => "渠道不存在：" + (x.channel || ""),
+      bad_project: (x) => x.message || "项目不存在",
+      bad_backend_channel: (x) => x.message || "后端与渠道协议不匹配",
+      spawn_failed: (x) => "后端启动失败：" + String(x.message || "").replace(/^spawn\s+\S+\s+ENOENT$/, "本机没有这个 CLI（ENOENT）"),
+      queue_full: "会话队列已满，先关掉一些会话",
+      unknown_session: "会话不存在（可能已被回收）",
+      unknown_ask: "这个询问已经失效",
+      not_authed: "未鉴权：Token 无效",
+      internal: "服务端内部错误，请重试",
+    };
+    const t = ERR_TEXT[f.code];
+    const text = typeof t === "function" ? t(f) : t || ((f.code || "error") + (f.message ? "：" + f.message : ""));
+    this.toast(text, "err");
   }
 }
 

@@ -192,12 +192,18 @@ async function handlePollUp(req, res) {
     log('route_err', { err: String(e), via: 'poll' });
     conn.send(JSON.stringify({ post_type: 'error', code: 'internal', message: String(e) }));
   });
+  // 耗时动作不进串行链：git fetch（上游慢时 45s）、渠道探测、spawn CLI 解析模型表
+  // 都只是「发请求→等回包」，彼此无序也无妨；进了串行链会把同连接后面的
+  // new_session / send 一起堵住（网页端表现：点「创建」没反应）
+  const SLOW_ACTIONS = new Set([
+    'update.check', 'update.apply', 'channel.test', 'channel.models', 'backends.test', 'backends.list',
+  ]);
   conn._upChain = (conn._upChain || Promise.resolve()).then(async () => {
     for (const f of frames) {
       if (conn.closed) break; // 连接已关：积压帧不再路由（否则会把会话重绑到死连接）
       // 卡西对话要等完整的 LLM + 工具循环（可达数十秒），不进串行链，
       // 否则同连接后面的 ping/stop/ask_reply 全被堵住
-      if (f && f.action === 'kx.chat') { routeOne(f); continue; }
+      if (f && (f.action === 'kx.chat' || SLOW_ACTIONS.has(f.action))) { routeOne(f); continue; }
       await routeOne(f);
     }
   });

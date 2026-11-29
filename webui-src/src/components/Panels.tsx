@@ -13,7 +13,7 @@ function Field({ label, children, className }: {
 }) {
   return (
     <Fieldset className={"gap-1.5 " + (className || "")}>
-      <Fieldset.Legend className="text-[12px] font-medium text-muted">{label}</Fieldset.Legend>
+      <Fieldset.Legend className="text-[12.5px] font-medium text-muted">{label}</Fieldset.Legend>
       {children}
     </Fieldset>
   );
@@ -83,17 +83,20 @@ function ModelField({ label, value, onChange, placeholder, suggestions }: {
   );
 }
 
-export function Shell({ title, onClose, children, wide }: {
-  title: string; onClose: () => void; children: ReactNode; wide?: boolean;
+export function Shell({ title, onClose, children, wide, busy, description }: {
+  title: string; onClose: () => void; children: ReactNode; wide?: boolean; busy?: boolean; description?: ReactNode;
 }) {
+  // busy 期间（如创建会话在途）不响应关闭：否则回包到了也没处落
+  const close = () => { if (!busy) onClose(); };
   return (
-    <Modal isOpen onOpenChange={(open) => { if (!open) onClose(); }}>
-      <Modal.Backdrop isDismissable>
+    <Modal isOpen onOpenChange={(open) => { if (!open) close(); }}>
+      <Modal.Backdrop isDismissable={!busy}>
         <Modal.Container placement="top" scroll="inside" size={wide ? "lg" : "md"}>
-          <Modal.Dialog className={"mt-[6vh] " + (wide ? "max-w-[min(780px,calc(100vw-24px))]" : "max-w-[min(560px,calc(100vw-24px))]")}>
-            <Modal.CloseTrigger className="text-muted" />
+          <Modal.Dialog className={wide ? "mt-[6vh] max-w-[min(780px,calc(100vw-24px))]" : "mt-[6vh] max-w-[min(540px,calc(100vw-24px))]"}>
+            <Modal.CloseTrigger className="text-muted" isDisabled={busy} />
             <Modal.Header className="pe-8">
-              <Modal.Heading className="text-[16px] font-semibold tracking-tight">{title}</Modal.Heading>
+              <Modal.Heading className="text-[15px] font-semibold tracking-tight">{title}</Modal.Heading>
+              {description ? <div className="mt-1 text-[12.5px] text-muted">{description}</div> : null}
             </Modal.Header>
             <Modal.Body className="flex flex-col gap-3.5">{children}</Modal.Body>
           </Modal.Dialog>
@@ -104,6 +107,8 @@ export function Shell({ title, onClose, children, wide }: {
 }
 
 // ---------- 新建会话 ----------
+const SID_OK = /^[A-Za-z0-9_-]{1,64}$/;
+
 export function NewSessionPanel() {
   const st = useStore();
   const [sid, setSid] = useState("");
@@ -114,22 +119,38 @@ export function NewSessionPanel() {
   const [model, setModel] = useState("");
   const [perm, setPerm] = useState("default");
   const [agent, setAgent] = useState("ptc");
-  const [gateway, setGateway] = useState(
-    st.backends?.gateways[0]?.name || "openclaw");
+  const [gateway, setGateway] = useState(st.backends?.gateways[0]?.name || "openclaw");
   const [remote, setRemote] = useState("");
   const [project, setProject] = useState(store.newSessionProject || "");
+  const [busy, setBusy] = useState(false);
+  const [err, setErr] = useState("");
 
   useEffect(() => {
     setPerm((PERM_OPTIONS[backend] || PERM_OPTIONS.claude)[0][0]);
     setChannel("");
   }, [backend]);
 
+  const sidBad = !!sid.trim() && !SID_OK.test(sid.trim());
   const chans = store.channelsForBackend(backend);
   const cb = backend === "codebuddy" || backend === "codebuddy-tui";
   const codebuddyModels = cb ? (st.backends?.models?.codebuddy || []) : [];
 
+  const submit = async () => {
+    if (busy) return;
+    if (sidBad) { setErr("会话 ID 只能用字母、数字、-、_，最长 64 位"); return; }
+    setErr("");
+    setBusy(true);
+    const ok = await store.createSession({
+      session_id: sid, backend, channel, model, permission_mode: perm,
+      agent_mode: cb ? agent || undefined : undefined,
+      gateway, remote_key: remote, project: project || undefined,
+    });
+    setBusy(false);
+    if (ok) store.setModal(null); // 失败原因已由 store 弹出，弹窗留着方便改了再建
+  };
+
   return (
-    <Shell title="新建会话" onClose={() => store.setModal(null)}>
+    <Shell title="新建会话" description="每个会话是一个独立的工作目录和一段对话" onClose={() => store.setModal(null)} busy={busy}>
       <Field label="项目（工作目录）">
         <NativeSelect fullWidth>
           <NativeSelect.Trigger value={project} onChange={(e) => setProject(e.target.value)}>
@@ -139,23 +160,33 @@ export function NewSessionPanel() {
           </NativeSelect.Trigger>
         </NativeSelect>
       </Field>
-      <Field label="会话 ID（留空自动生成）">
-        <Input className="h-9 w-full text-[13px]" value={sid} onChange={(e) => setSid(e.target.value)} placeholder="mychat" />
-      </Field>
-      <Field label="后端">
-        <NativeSelect fullWidth>
-          <NativeSelect.Trigger value={backend} onChange={(e) => setBackend(e.target.value as Backend)}>
-            <NativeSelect.Option value="claude">claude CLI · 本地</NativeSelect.Option>
-            <NativeSelect.Option value="codex">codex CLI · 本地</NativeSelect.Option>
-            <NativeSelect.Option value="codebuddy">codebuddy CLI · 本地（对话卡片）</NativeSelect.Option>
-            <NativeSelect.Option value="codebuddy-tui">codebuddy CLI · 本地（TUI 终端）</NativeSelect.Option>
-            <NativeSelect.Option value="openclaw">openclaw · 远程 OpenClaw 网关</NativeSelect.Option>
-            <NativeSelect.Indicator />
-          </NativeSelect.Trigger>
-        </NativeSelect>
-      </Field>
+      <div className="grid gap-3.5 sm:grid-cols-2">
+        <Field label="后端">
+          <NativeSelect fullWidth>
+            <NativeSelect.Trigger value={backend} onChange={(e) => setBackend(e.target.value as Backend)}>
+              <NativeSelect.Option value="claude">claude CLI · 本地</NativeSelect.Option>
+              <NativeSelect.Option value="codex">codex CLI · 本地</NativeSelect.Option>
+              <NativeSelect.Option value="codebuddy">codebuddy CLI · 本地（对话卡片）</NativeSelect.Option>
+              <NativeSelect.Option value="codebuddy-tui">codebuddy CLI · 本地（TUI 终端）</NativeSelect.Option>
+              <NativeSelect.Option value="openclaw">openclaw · 远程 OpenClaw 网关</NativeSelect.Option>
+              <NativeSelect.Indicator />
+            </NativeSelect.Trigger>
+          </NativeSelect>
+        </Field>
+        <Field label="会话 ID（留空自动生成）">
+          <Input
+            className="h-9 w-full font-mono text-[13px]"
+            value={sid}
+            data-invalid={sidBad || undefined}
+            aria-invalid={sidBad || undefined}
+            onChange={(e) => { setSid(e.target.value); setErr(""); }}
+            placeholder="mychat"
+          />
+          {sidBad && <p className="text-[12px] text-danger">只能用字母、数字、-、_，最长 64 位</p>}
+        </Field>
+      </div>
       {backend === "openclaw" && (
-        <>
+        <div className="grid gap-3.5 sm:grid-cols-2">
           <Field label="网关（config.json 的 gateways）">
             <NativeSelect fullWidth>
               <NativeSelect.Trigger value={gateway} onChange={(e) => setGateway(e.target.value)}>
@@ -168,57 +199,63 @@ export function NewSessionPanel() {
           <Field label="远程会话 key（留空 = 新建/自动）">
             <Input className="h-9 w-full text-[13px]" value={remote} onChange={(e) => setRemote(e.target.value)} placeholder="如 agent:main:xxx" />
           </Field>
-        </>
+        </div>
       )}
-      <Field label="渠道">
-        {backend === "openclaw" ? (
-          <NativeSelect fullWidth>
-            <NativeSelect.Trigger disabled>
-              <NativeSelect.Option value="">（不适用，模型填裸名）</NativeSelect.Option>
-              <NativeSelect.Indicator />
-            </NativeSelect.Trigger>
-          </NativeSelect>
-        ) : (
-          <NativeSelect fullWidth>
-            <NativeSelect.Trigger value={channel} onChange={(e) => setChannel(e.target.value)}>
-              <NativeSelect.Option value="">（默认渠道）</NativeSelect.Option>
-              {chans.map((c) => <NativeSelect.Option key={c.name} value={c.name}>{c.label || c.name}</NativeSelect.Option>)}
-              {!chans.length && <NativeSelect.Option value="" disabled>无兼容渠道（可留空用机器默认）</NativeSelect.Option>}
-              <NativeSelect.Indicator />
-            </NativeSelect.Trigger>
-          </NativeSelect>
+      <div className="grid gap-3.5 sm:grid-cols-2">
+        <Field label="渠道">
+          {backend === "openclaw" ? (
+            <NativeSelect fullWidth>
+              <NativeSelect.Trigger disabled>
+                <NativeSelect.Option value="">（不适用，模型填裸名）</NativeSelect.Option>
+                <NativeSelect.Indicator />
+              </NativeSelect.Trigger>
+            </NativeSelect>
+          ) : (
+            <NativeSelect fullWidth>
+              <NativeSelect.Trigger value={channel} onChange={(e) => setChannel(e.target.value)}>
+                <NativeSelect.Option value="">（默认渠道）</NativeSelect.Option>
+                {chans.map((c) => <NativeSelect.Option key={c.name} value={c.name}>{c.label || c.name}</NativeSelect.Option>)}
+                {!chans.length && <NativeSelect.Option value="" disabled>无兼容渠道（可留空用机器默认）</NativeSelect.Option>}
+                <NativeSelect.Indicator />
+              </NativeSelect.Trigger>
+            </NativeSelect>
+          )}
+        </Field>
+        <ModelField
+          label="模型（留空 = 渠道默认）"
+          value={model}
+          onChange={setModel}
+          placeholder={cb ? "选择或输入模型，如 glm-5.3-flash" : "如 glm-5.3-flash / openclaw/default"}
+          suggestions={cb && codebuddyModels.length > 0 ? codebuddyModels : undefined}
+        />
+      </div>
+      <div className="grid gap-3.5 sm:grid-cols-2">
+        {cb && (
+          <Field label="Agent 模式">
+            <NativeSelect fullWidth>
+              <NativeSelect.Trigger value={agent} onChange={(e) => setAgent(e.target.value)}>
+                {AGENT_OPTIONS.map(([v, l]) => <NativeSelect.Option key={v} value={v}>{l}</NativeSelect.Option>)}
+                <NativeSelect.Indicator />
+              </NativeSelect.Trigger>
+            </NativeSelect>
+          </Field>
         )}
-      </Field>
-      <ModelField
-        label="模型（留空 = 渠道默认）"
-        value={model}
-        onChange={setModel}
-        placeholder={cb ? "选择或输入模型，如 glm-5.3-flash" : "如 glm-5.3-flash / openclaw/default"}
-        suggestions={cb && codebuddyModels.length > 0 ? codebuddyModels : undefined}
-      />
-      {cb && (
-        <Field label="Agent 模式">
+        <Field label="权限">
           <NativeSelect fullWidth>
-            <NativeSelect.Trigger value={agent} onChange={(e) => setAgent(e.target.value)}>
-              {AGENT_OPTIONS.map(([v, l]) => <NativeSelect.Option key={v} value={v}>{l}</NativeSelect.Option>)}
+            <NativeSelect.Trigger value={perm} onChange={(e) => setPerm(e.target.value)}>
+              {(PERM_OPTIONS[backend] || PERM_OPTIONS.claude).map(([v, l]) => <NativeSelect.Option key={v} value={v}>{l}</NativeSelect.Option>)}
               <NativeSelect.Indicator />
             </NativeSelect.Trigger>
           </NativeSelect>
         </Field>
-      )}
-      <Field label="权限">
-        <NativeSelect fullWidth>
-          <NativeSelect.Trigger value={perm} onChange={(e) => setPerm(e.target.value)}>
-            {(PERM_OPTIONS[backend] || PERM_OPTIONS.claude).map(([v, l]) => <NativeSelect.Option key={v} value={v}>{l}</NativeSelect.Option>)}
-            <NativeSelect.Indicator />
-          </NativeSelect.Trigger>
-        </NativeSelect>
-      </Field>
-      <div className="flex justify-end gap-2 pt-1">
-        <Button size="sm" variant="ghost" onPress={() => store.setModal(null)}>取消</Button>
-        <Button size="sm" variant="primary" onPress={() => store.createSession({
-          session_id: sid, backend, channel, model, permission_mode: perm, agent_mode: agent || undefined, gateway, remote_key: remote, project: project || undefined,
-        })}>创建</Button>
+      </div>
+      {err ? <div className="text-[12.5px] text-danger">{err}</div> : null}
+      {/* 小屏弹窗要滚动时，操作行吸底，不用滚到底才看得到「创建」 */}
+      <div className="sticky bottom-0 z-10 -mb-4 flex items-center justify-end gap-2 border-t border-separator bg-overlay pt-3.5 pb-4">
+        <Button size="sm" variant="ghost" isDisabled={busy} onPress={() => store.setModal(null)}>取消</Button>
+        <Button size="sm" variant="primary" isDisabled={sidBad} isPending={busy} onPress={submit}>
+          {busy ? "创建中…" : "创建会话"}
+        </Button>
       </div>
     </Shell>
   );
@@ -270,7 +307,7 @@ export function ChannelsPanel() {
                 <Chip size="sm" variant="soft">{c.name}</Chip>
                 {c.default ? <Chip size="sm" variant="primary" color="accent">默认</Chip> : null}
               </div>
-              <div className="mt-0.5 truncate text-[11.5px] text-muted">
+              <div className="mt-0.5 truncate text-[12px] text-muted">
                 {c.base_url} · {c.protocol}/{c.wire_api || "responses"}
                 {c.model ? " · " + c.model : ""}
                 {c.key_tail ? " · key…" + c.key_tail : " · 无key"}
@@ -278,7 +315,7 @@ export function ChannelsPanel() {
               </div>
             </div>
             <Button size="sm" variant="ghost" onPress={() => store.send("channels.set_default", { channel: c.name })}>默认</Button>
-            <Button size="sm" variant="ghost" onPress={() => store.send("channel.test", { channel: c.name, model: c.model })}>测试</Button>
+            <Button size="sm" variant="ghost" onPress={() => store.sendSlow("channel.test", { channel: c.name, model: c.model })}>测试</Button>
             <Button size="sm" variant="ghost" onPress={() => openForm(c)}>编辑</Button>
             <Button size="sm" variant="danger-soft" onPress={() => setDelChan(c.name)}>删</Button>
           </Card>
@@ -336,8 +373,8 @@ export function ChannelsPanel() {
           </div>
           <div className="flex flex-wrap justify-end gap-2">
             <Button size="sm" variant="ghost" onPress={() => setEditing(null)}>取消</Button>
-            <Button size="sm" variant="ghost" onPress={() => formChannel && store.send("channel.test", { channel: formChannel, model: draft.model })}>测试连通</Button>
-            <Button size="sm" variant="ghost" onPress={() => formChannel && store.send("channel.models", { channel: formChannel })}>拉取模型</Button>
+            <Button size="sm" variant="ghost" onPress={() => formChannel && store.sendSlow("channel.test", { channel: formChannel, model: draft.model })}>测试连通</Button>
+            <Button size="sm" variant="ghost" onPress={() => formChannel && store.sendSlow("channel.models", { channel: formChannel })}>拉取模型</Button>
             <Button size="sm" variant="primary" onPress={save}>保存</Button>
           </div>
         </div>
@@ -421,9 +458,9 @@ export function BackendsPanel() {
         </Field>
       </div>
       <div className="flex flex-wrap gap-2">
-        <Button size="sm" variant="ghost" onPress={() => store.send("backends.test", { target: "claude" })}>测试 claude</Button>
-        <Button size="sm" variant="ghost" onPress={() => store.send("backends.test", { target: "codex" })}>测试 codex</Button>
-        <Button size="sm" variant="ghost" onPress={() => store.send("backends.test", { target: "codebuddy" })}>测试 codebuddy</Button>
+        <Button size="sm" variant="ghost" onPress={() => store.sendSlow("backends.test", { target: "claude" })}>测试 claude</Button>
+        <Button size="sm" variant="ghost" onPress={() => store.sendSlow("backends.test", { target: "codex" })}>测试 codex</Button>
+        <Button size="sm" variant="ghost" onPress={() => store.sendSlow("backends.test", { target: "codebuddy" })}>测试 codebuddy</Button>
       </div>
 
       <h3 className="text-[13px] font-semibold tracking-tight">远程网关（OpenClaw）</h3>
@@ -432,12 +469,12 @@ export function BackendsPanel() {
           <Card key={g.name} variant="secondary" className="flex-row flex-wrap items-center gap-1.5 px-3 py-2.5">
             <div className="min-w-0 flex-1">
               <div className="text-[13px] font-medium">{g.name}</div>
-              <div className="mt-0.5 truncate text-[11.5px] text-muted">
+              <div className="mt-0.5 truncate text-[12px] text-muted">
                 {g.url} · agent:{g.agent}
                 {g.token_tail ? " · token…" + g.token_tail : " · 无token"}
               </div>
             </div>
-            <Button size="sm" variant="ghost" onPress={() => store.send("backends.test", { target: "openclaw:" + g.name })}>测试</Button>
+            <Button size="sm" variant="ghost" onPress={() => store.sendSlow("backends.test", { target: "openclaw:" + g.name })}>测试</Button>
             <Button size="sm" variant="ghost" onPress={() => setGwForm({ ...g, token: "" })}>编辑</Button>
             <Button size="sm" variant="danger-soft" onPress={() => setGws((prev) => prev.filter((x) => x.name !== g.name))}>删</Button>
           </Card>
@@ -464,7 +501,7 @@ export function BackendsPanel() {
           </div>
           <div className="flex flex-wrap justify-end gap-2">
             <Button size="sm" variant="ghost" onPress={() => setGwForm(null)}>取消</Button>
-            <Button size="sm" variant="ghost" onPress={() => gwForm.name.trim() && store.send("backends.test", { target: "openclaw:" + gwForm.name.trim() })}>测试连接</Button>
+            <Button size="sm" variant="ghost" onPress={() => gwForm.name.trim() && store.sendSlow("backends.test", { target: "openclaw:" + gwForm.name.trim() })}>测试连接</Button>
             <Button size="sm" variant="primary" onPress={saveGwForm}>保存网关</Button>
           </div>
         </div>
@@ -530,7 +567,7 @@ export function ProjectPanel({ project }: { project?: Project }) {
           placeholder={((st.projectsRoot || "") + "/" + (name || "项目名"))}
         />
       </Field>
-      <div className="text-[11.5px] text-muted">默认根目录：{st.projectsRoot || "（未配置 projects_root，需填完整路径）"}</div>
+      <div className="text-[12px] text-muted">默认根目录：{st.projectsRoot || "（未配置 projects_root，需填完整路径）"}</div>
       <div className="flex flex-wrap items-center justify-end gap-2">
         {editing && project && (
           <Button size="sm" variant="danger-soft" className="mr-auto" onPress={() => setDelOpen(true)}>删除项目</Button>

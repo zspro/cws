@@ -158,3 +158,21 @@ export const IconWatch = ({ size = 16, className }: P) =>
       <path d="M9.5 6.6 9 3h6l-.5 3.6M9.5 17.4 9 21h6l-.5-3.6" />
     </>
   ));
+
+/** 品牌标：方框里的实心点 */
+export const BrandMark = ({ size = 26 }: { size?: number }) => (
+  <span className="brand-mark" style={{ width: size, height: size, borderRadius: Math.round(size * 0.27) }} aria-hidden="true" />
+);
+
+/** 太阳：切到浅色 */
+export const IconSun = ({ size = 16, className }: P) =>
+  base(size, className, (
+    <>
+      <circle cx="12" cy="12" r="4" />
+      <path d="M12 2.5v2.5M12 19v2.5M2.5 12H5M19 12h2.5M5 5l1.8 1.8M17.2 17.2 19 19M19 5l-1.8 1.8M6.8 17.2 5 19" />
+    </>
+  ));
+
+/** 月亮：切到深色 */
+export const IconMoon = ({ size = 16, className }: P) =>
+  base(size, className, <path d="M20 14.5A8.5 8.5 0 0 1 9.5 4a8.5 8.5 0 1 0 10.5 10.5Z" />);

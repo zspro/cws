@@ -1,7 +1,7 @@
 /* ============================================================
    cws 控制台 —— HeroUI v3 + Tailwind v4
-   纸墨风的视觉语言通过覆盖 HeroUI 语义 token 保留：
-   奶油纸底 + 暖墨字 + 灰玫瑰点缀，层次靠墨色透明度叠加。
+   「交换台」视觉：石墨蓝黑画布 + 单一琥珀指示色（主按钮 / 焦点环 / 运行灯），
+   层次靠表面明度阶梯而非阴影和圆角。深色为默认，浅色可切换（html.light）。
    ============================================================ */
 
 @import "tailwindcss";
@@ -20,71 +20,138 @@
 @import "@heroui-pro/react/css/components/code-block.css";
 
 @theme {
-  --font-sans: "Inter", "Noto Sans SC", -apple-system, "Segoe UI", "PingFang SC",
-    "Microsoft YaHei", sans-serif;
-  --font-serif: "Noto Serif SC", "Songti SC", Georgia, serif;
-  --font-mono: ui-monospace, "Cascadia Code", "JetBrains Mono", Consolas, monospace;
+  --font-sans: "Inter", -apple-system, "Segoe UI", "PingFang SC", "HarmonyOS Sans SC",
+    "Microsoft YaHei", "Noto Sans SC", sans-serif;
+  --font-mono: ui-monospace, "Cascadia Code", "JetBrains Mono", "SF Mono", Consolas, monospace;
 }
 
 /* ------------------------------------------------------------------
-   纸墨主题：覆盖 HeroUI 浅色语义变量（unlayered，优先于 @layer base）
+   深色（默认）：石墨蓝黑 + 琥珀
+   unlayered 覆盖 HeroUI 基础 token，派生色（*-hover / *-soft）由 color-mix 自动算
    ------------------------------------------------------------------ */
+/* 深色也挂在 :root 上作默认值（两块优先级相同，靠先后顺序让 .light 覆盖） */
 :root,
-.light,
-.default,
-[data-theme="light"],
-[data-theme="default"] {
-  color-scheme: light;
+.dark {
+  color-scheme: dark;
 
-  --background: #f6f4ee;
-  --foreground: #17170f;
+  --background: #0e1116;
+  --foreground: #e6ebf1;
 
-  --surface: #fcfbf7;
+  --surface: #161b22;
   --surface-foreground: var(--foreground);
-  --surface-secondary: #f1efe7;
+  --surface-secondary: #1c232c;
   --surface-secondary-foreground: var(--foreground);
-  --surface-tertiary: #eae7dd;
+  --surface-tertiary: #242c37;
   --surface-tertiary-foreground: var(--foreground);
 
-  --overlay: #fdfcf9;
+  --overlay: #171c24;
   --overlay-foreground: var(--foreground);
 
-  --muted: #6f6e60;
-  --default: #ebe8de;
-  --default-foreground: #17170f;
+  --muted: #8b96a5;
+  --default: #262e39;
+  --default-foreground: #e6ebf1;
 
-  --field-background: #fbfaf6;
-  --field-foreground: #17170f;
-  --field-placeholder: #8d8b7c;
-  --field-border: rgba(23, 23, 15, 0.12);
+  --field-background: #0b0e12;
+  --field-foreground: var(--foreground);
+  --field-placeholder: #6b7684;
+  --field-border: #2a323d;
 
-  --accent: #c4748c;
-  --accent-foreground: #fdfbf7;
-  --success: #4a9e5c;
-  --success-foreground: #fdfbf7;
-  --warning: #b8860b;
-  --warning-foreground: #fdfbf7;
-  --danger: #b0503c;
-  --danger-foreground: #fdfbf7;
+  --accent: #f0b429;
+  --accent-foreground: #1a1206;
+  --success: #3fcf8e;
+  --success-foreground: #06180f;
+  --warning: #fb8b3c;
+  --warning-foreground: #1c0f04;
+  --danger: #f0564a;
+  --danger-foreground: #1a0605;
+
+  --segment: #262e39;
+  --segment-foreground: var(--foreground);
+
+  --border: #2a323d;
+  --separator: #1f2630;
+  --focus: var(--accent);
+  --link: var(--accent);
+
+  --backdrop: rgba(4, 7, 11, 0.66);
+  --scrollbar-thumb: rgba(139, 150, 165, 0.28);
+
+  --radius: 0.5rem;
+  --field-radius: 0.5rem;
+  --field-border-width: 1px;
+
+  /* 深色靠 1px 亮边立层次，阴影只给浮层 */
+  --surface-shadow: 0 0 0 1px rgba(255, 255, 255, 0.02) inset;
+  --overlay-shadow: 0 0 0 1px rgba(255, 255, 255, 0.06), 0 18px 48px rgba(0, 0, 0, 0.55);
+  --field-shadow: 0 0 0 0 transparent inset;
+
+  /* 软色前景：默认算法在深底上偏暗，这里给够亮的字色 */
+  --accent-soft-foreground: #f6c84f;
+  --success-soft-foreground: #5fdc9f;
+  --warning-soft-foreground: #ffa060;
+  --danger-soft-foreground: #f5837a;
+}
+
+/* ------------------------------------------------------------------
+   浅色：冷灰纸 + 深琥珀（同一强调色在白底上压暗保对比）
+   ------------------------------------------------------------------ */
+.light {
+  color-scheme: light;
+
+  --background: #f3f5f8;
+  --foreground: #15181d;
+
+  --surface: #ffffff;
+  --surface-foreground: var(--foreground);
+  --surface-secondary: #f0f2f5;
+  --surface-secondary-foreground: var(--foreground);
+  --surface-tertiary: #e6e9ee;
+  --surface-tertiary-foreground: var(--foreground);
+
+  --overlay: #ffffff;
+  --overlay-foreground: var(--foreground);
+
+  --muted: #5f6b7a;
+  --default: #e3e7ec;
+  --default-foreground: #15181d;
+
+  --field-background: #ffffff;
+  --field-foreground: var(--foreground);
+  --field-placeholder: #8a94a2;
+  --field-border: #d5dae1;
+
+  --accent: #b8640a;
+  --accent-foreground: #ffffff;
+  --success: #1f9d61;
+  --success-foreground: #ffffff;
+  --warning: #d97706;
+  --warning-foreground: #ffffff;
+  --danger: #d9382e;
+  --danger-foreground: #ffffff;
+
+  /* secondary 按钮 / soft Chip 的前景取这几个值，不覆盖会漏出深色块的亮黄 */
+  --accent-soft-foreground: #a2560a;
+  --success-soft-foreground: #177a4b;
+  --warning-soft-foreground: #a3520a;
+  --danger-soft-foreground: #c42d24;
 
   --segment: #ffffff;
   --segment-foreground: var(--foreground);
 
-  --border: rgba(23, 23, 15, 0.14);
-  --separator: rgba(23, 23, 15, 0.1);
+  --border: #d5dae1;
+  --separator: #e3e7ec;
   --focus: var(--accent);
-  --link: var(--foreground);
+  --link: var(--accent);
 
-  --backdrop: rgba(23, 23, 15, 0.42);
-  --scrollbar-thumb: rgba(23, 23, 15, 0.26);
+  --backdrop: rgba(21, 24, 29, 0.42);
+  --scrollbar-thumb: rgba(21, 24, 29, 0.24);
 
-  --radius: 0.75rem;
-  --field-radius: 0.75rem;
+  --radius: 0.5rem;
+  --field-radius: 0.5rem;
   --field-border-width: 1px;
 
-  /* 纸墨风阴影：极浅、暖灰、无蓝调 */
-  --surface-shadow: 0 1px 2px rgba(23, 23, 15, 0.04), 0 12px 32px rgba(23, 23, 15, 0.05);
-  --overlay-shadow: 0 2px 6px rgba(23, 23, 15, 0.06), 0 24px 60px rgba(23, 23, 15, 0.14);
+  --surface-shadow: 0 1px 2px rgba(21, 24, 29, 0.05), 0 0 0 1px rgba(21, 24, 29, 0.03);
+  --overlay-shadow: 0 2px 6px rgba(21, 24, 29, 0.06), 0 20px 48px rgba(21, 24, 29, 0.14);
   --field-shadow: 0 0 0 0 transparent inset;
 }
 
@@ -99,13 +166,13 @@ body {
   background: var(--background);
   color: var(--foreground);
   font-family: var(--font-sans);
+  font-size: 14px;
   -webkit-font-smoothing: antialiased;
   overflow: hidden;
 }
 
 ::selection {
-  background: var(--foreground);
-  color: var(--background);
+  background: color-mix(in oklab, var(--accent) 35%, transparent);
 }
 
 /* 细滚动条（侧栏 / 消息流 / 面板） */
@@ -114,8 +181,8 @@ body {
   scrollbar-color: var(--scrollbar-thumb) transparent;
 }
 .cws-scroll::-webkit-scrollbar {
-  width: 5px;
-  height: 5px;
+  width: 6px;
+  height: 6px;
 }
 .cws-scroll::-webkit-scrollbar-thumb {
   background: var(--scrollbar-thumb);
@@ -126,12 +193,62 @@ body {
 }
 
 /* ------------------------------------------------------------------
-   动效：进场 / 启动页
+   品牌标：方框里的实心点（「一个会话一个口」）
+   ------------------------------------------------------------------ */
+.brand-mark {
+  display: inline-grid;
+  place-items: center;
+  width: 26px;
+  height: 26px;
+  border: 1.5px solid var(--foreground);
+  border-radius: 7px;
+  position: relative;
+}
+.brand-mark::after {
+  content: "";
+  width: 9px;
+  height: 9px;
+  border-radius: 50%;
+  background: var(--accent);
+}
+
+/* ------------------------------------------------------------------
+   会话状态灯：空闲 = 暗点，运行中 = 琥珀脉冲，待审批 = 红灯
+   ------------------------------------------------------------------ */
+.dot {
+  display: inline-block;
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--border);
+  flex-shrink: 0;
+}
+.dot-run {
+  background: var(--accent);
+  box-shadow: 0 0 0 0 color-mix(in oklab, var(--accent) 60%, transparent);
+  animation: cws-pulse 1.6s ease-out infinite;
+}
+.dot-ask {
+  background: var(--danger);
+  box-shadow: 0 0 0 0 color-mix(in oklab, var(--danger) 60%, transparent);
+  animation: cws-pulse 1.2s ease-out infinite;
+}
+.dot-off {
+  background: transparent;
+  box-shadow: inset 0 0 0 1.5px var(--border);
+}
+@keyframes cws-pulse {
+  from { box-shadow: 0 0 0 0 color-mix(in oklab, var(--accent) 55%, transparent); }
+  to { box-shadow: 0 0 0 6px transparent; }
+}
+
+/* ------------------------------------------------------------------
+   动效：进场
    ------------------------------------------------------------------ */
 @keyframes cws-rise {
   from {
     opacity: 0;
-    transform: translateY(12px);
+    transform: translateY(8px);
   }
   to {
     opacity: 1;
@@ -139,35 +256,24 @@ body {
   }
 }
 .cws-rise {
-  animation: cws-rise 0.45s cubic-bezier(0.16, 1, 0.3, 1) both;
-}
-
-@keyframes cws-fade-up {
-  from {
-    opacity: 0;
-    transform: translateY(14px);
-  }
-  to {
-    opacity: 1;
-    transform: translateY(0);
-  }
+  animation: cws-rise 0.3s cubic-bezier(0.16, 1, 0.3, 1) both;
 }
 
 /* 用户消息里的图片 */
 .bubble-img {
-  max-width: 200px;
-  max-height: 200px;
-  border-radius: 12px;
+  max-width: 220px;
+  max-height: 220px;
+  border-radius: 8px;
   border: 1px solid var(--border);
   display: block;
 }
 
 /* 工具详情 diff 红绿行 */
 .td-add {
-  background: rgba(74, 158, 92, 0.1);
+  background: color-mix(in oklab, var(--success) 14%, transparent);
 }
 .td-del {
-  background: rgba(176, 80, 60, 0.1);
+  background: color-mix(in oklab, var(--danger) 14%, transparent);
 }
 
 /* ------------------------------------------------------------------
@@ -192,4 +298,22 @@ body {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+
+/* ------------------------------------------------------------------
+   Pro 组件微调：让消息流 / 输入框贴合主题
+   ------------------------------------------------------------------ */
+/* 助手消息去气泡底，直接落在画布上（长回答更像文档，少一层框） */
+.chat-message--assistant .chat-message__content,
+[data-slot="chat-message"][data-side="assistant"] .chat-message__content {
+  background: transparent;
+  border: 0;
+  box-shadow: none;
+  padding: 0;
+}
+
+/* 输入框：实底面 + 细边，聚焦时琥珀描边 */
+[data-slot="prompt-input"] textarea {
+  font-size: 14.5px;
+  line-height: 1.6;
 }

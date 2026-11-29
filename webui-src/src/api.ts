@@ -20,6 +20,10 @@ export class Api {
   private pollAbort: AbortController | null = null;
   private sendChain: Promise<void> = Promise.resolve();
   private token = "";
+  /** 代际号：每次 teardown / open +1。迟到的 open 回包、旧连接上的 pollLoop
+   *  据此作废——否则两条 pollLoop 会落在同一个 pid 上并发轮询，服务端的
+   *  「新 poll 接管旧 waiter」让它们互相打断、空帧立即返回，变成每秒几十次的风暴 */
+  private gen = 0;
   /** 首次 open 成功前失败（多为 token 错）时保持 false，供登录页提示 */
   everConnected = false;
   stopped = false;
@@ -54,6 +58,7 @@ export class Api {
 
   /** 拆旧会话：中止在飞 poll + 尽力通知服务端（失败无妨，90s 空闲回收兜底） */
   private teardown() {
+    this.gen += 1;
     const oldPid = this.pid;
     this.pid = null;
     if (this.pollAbort) {
@@ -74,22 +79,25 @@ export class Api {
 
   private async open() {
     if (this.stopped) return;
+    const gen = ++this.gen;
     try {
       const r = await this.fetchJson("/p/open", {
         method: "POST",
         headers: { "content-type": "application/json" },
         body: JSON.stringify({ token: this.token, client: "webui" }),
       }, OPEN_TIMEOUT_MS);
-      if (this.stopped) return;
+      if (this.stopped || gen !== this.gen) return; // 期间又 connect / destroy 过，这次作废
       if (r.status === 200 && r.json && typeof r.json.pid === "string") {
-        this.pid = r.json.pid;
+        const pid = r.json.pid;
+        this.pid = pid;
         this.everConnected = true;
         this.onStatus(true, true);
-        void this.pollLoop();
+        void this.pollLoop(pid, gen);
         return;
       }
       // 401 = token 错，与旧 WS 401 同语义：断开 + 定时重试
     } catch { /* 网络错/超时 */ }
+    if (this.stopped || gen !== this.gen) return;
     this.onStatus(false, this.everConnected);
     this.scheduleReconnect();
   }
@@ -102,10 +110,9 @@ export class Api {
     }, RETRY_MS);
   }
 
-  private async pollLoop() {
+  private async pollLoop(pid: string, gen: number) {
     for (;;) {
-      if (this.stopped || !this.pid) return;
-      const pid = this.pid;
+      if (this.stopped || gen !== this.gen || this.pid !== pid) return;
       const ac = new AbortController();
       this.pollAbort = ac;
       let r: { status: number; json: any };
@@ -114,15 +121,15 @@ export class Api {
           headers: { "x-cws-poll": pid },
         }, POLL_TIMEOUT_MS);
       } catch {
-        this.pollAbort = null;
-        if (this.stopped || this.pid !== pid) return; // 主动拆线的中止不算断连
+        if (this.pollAbort === ac) this.pollAbort = null;
+        if (this.stopped || gen !== this.gen || this.pid !== pid) return; // 主动拆线的中止不算断连
         this.onStatus(false, this.everConnected);
         this.pid = null;
         this.scheduleReconnect();
         return;
       }
-      this.pollAbort = null;
-      if (this.stopped || !this.pid) return;
+      if (this.pollAbort === ac) this.pollAbort = null;
+      if (this.stopped || gen !== this.gen || this.pid !== pid) return;
       if (r.status === 200 && r.json && Array.isArray(r.json.frames)) {
         for (const raw of r.json.frames) {
           let frame: Frame;

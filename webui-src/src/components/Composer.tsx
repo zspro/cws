@@ -72,7 +72,7 @@ function ModelPicker({ info }: { info: SessionInfo }) {
 
   return (
     <ModelSelector
-      className="text-[12.5px] [--model-selector-name-max-width:180px]"
+      className="text-[13px] [--model-selector-name-max-width:200px]"
       labels={{ trigger: "模型", searchPlaceholder: "搜索模型", title: "模型" }}
       models={models}
       value={info.model ? ch0 + "\u0001" + info.model : DEFAULT_MODEL_ID}
@@ -151,6 +151,7 @@ export default function Composer() {
 
   return (
     <div className="px-3 pb-3 pt-1 sm:px-5">
+      {/* 输入区与消息流同宽，左右有界不散 */}
       {askUnreachable && (
         <div className="mb-2 flex flex-wrap items-center gap-2 rounded-lg border border-warning/30 bg-warning/10 px-3 py-2 text-[12.5px] text-warning">
           <span>PTC / 极简模式的问卡、权限框在对话视图里弹不出来</span>
@@ -166,7 +167,7 @@ export default function Composer() {
       )}
 
       <div
-        className={"rounded-2xl transition-shadow " + (dragOver ? "ring-2 ring-accent/50" : "")}
+        className={"rounded-xl transition-shadow " + (dragOver ? "ring-2 ring-accent/50" : "")}
         onKeyDownCapture={(e) => {
           // PromptInput 内部不判输入法组合态；中文候选框的回车会在提交后被这里再发一次。
           // 组合态直接截住传播，别让它走到 PromptInput 自带的 Enter → onSubmit。
@@ -261,7 +262,7 @@ export default function Composer() {
             </PromptInput.Toolbar>
           </PromptInput.Shell>
           <PromptInput.Footer>
-            <span className="inline-flex items-center gap-1.5 text-[11.5px] text-muted">
+            <span className="inline-flex items-center gap-1.5 text-[12px] text-muted">
               <span
                 className={"size-1.5 rounded-full transition-colors " + (st.connected ? "bg-success" : "bg-muted/50")}
                 title={st.connected ? "已连接" : "重连中…"}

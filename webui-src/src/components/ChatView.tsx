@@ -68,7 +68,7 @@ function ToolLine({ m }: { m: Extract<Msg, { kind: "tool" }> }) {
 }
 
 const MsgItem = memo(function MsgItem({ m }: { m: Msg }) {
-  if (m.kind === "sys") return <div className="cws-rise text-center text-[12.5px] tracking-wide text-muted">{m.text}</div>;
+  if (m.kind === "sys") return <div className="cws-rise py-1 text-center text-[12.5px] text-muted">{m.text}</div>;
   if (m.kind === "stat") {
     return <div className="cws-rise text-center font-mono text-[11px] tabular-nums text-muted/70">{m.text}</div>;
   }
@@ -266,7 +266,7 @@ function FoldLine({ plan, open, onClick }: { plan: FoldPlan; open: boolean; onCl
       <Button
         size="sm"
         variant="ghost"
-        className="h-7 gap-1.5 px-2 text-[11.5px] text-muted"
+        className="h-7 gap-1.5 px-2 text-[12px] text-muted"
         onPress={onClick}
         aria-expanded={open}
       >
@@ -347,11 +347,11 @@ export default function ChatView() {
 
   return (
     <div className="cws-scroll min-h-0 flex-1 overflow-y-auto px-4 pt-6 pb-3 sm:px-6" ref={boxRef} onScroll={onScroll}>
-      <div className="mx-auto flex w-full max-w-[720px] flex-col gap-4">
+      <div className="mx-auto flex w-full max-w-[760px] flex-col gap-4">
         {quiet && (
           <EmptyState size="sm" className="py-[10vh]">
             <EmptyState.Header>
-              <EmptyState.Title className="text-[13px] font-normal text-muted">输入消息开始对话</EmptyState.Title>
+              <EmptyState.Title className="text-[14px] font-normal text-muted">输入第一条消息开始对话</EmptyState.Title>
             </EmptyState.Header>
           </EmptyState>
         )}
