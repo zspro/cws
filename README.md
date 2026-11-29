@@ -232,3 +232,9 @@ sudo systemctl daemon-reload && sudo systemctl enable --now cws
 可选插件 `pstore-console` 为 PStore 运营后台提供项目和可用模型的分配接口，为开发者门户提供独立对话、历史和逐轮选模型。门户会话使用独立编号。模型运行沿用 CWS 的 Codex 适配器。将插件部署在开发者专用执行器上，配置单独的服务令牌、工作目录和端口；已有 CWS 实例可以继续独立运行。要将新工单会话也呈现在门户里，可设置工单插件的 `console_owner` 为令牌所属的开发者 ID。
 
 [两端配置和开通步骤](https://github.com/zspro/pstore-backend/blob/feature/echo-ticket-mcp/DEPLOY.md#pstore-agent-工作台可选)
+
+### 在自己的服务器上接收 PStore 网页消息
+
+在 PStore 开发者平台打开 **Agent 工作台 → 生成配对码**。将页面给出的配置合并到本机 CWS 的 `secrets.json`，把 `personal.projects` 填成愿意提供给该账号的本机项目 ID，然后重启 CWS。项目必须已在 CWS 注册，且本机 Codex 可以运行。开发者可以在网页中为每轮消息选择本机可用的 Codex 模型，模型调用使用这台服务器的账号。
+
+CWS 通过 HTTPS 主动长轮询 PStore，无需给个人服务器配置公网入口。配对码十分钟内有效且只能兑换一次。首次连接后可以从配置中移除 `pair_code`，保留 `personal.url`、`personal.projects` 以及本机 `data/pstore-console/personal.json`。会话在 `workspaces/` 中保存。网页中可以解除绑定，或生成新码替换执行器。保留旧执行器的数据可供之后重新绑定查看。本机到 PStore 的消息和回复会经过 PStore 服务端转发。

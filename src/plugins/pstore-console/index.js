@@ -1,4 +1,5 @@
 // Private service endpoint for one developer's PStore runner.
+import { connectPersonal } from './personal.js';
 import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -27,19 +28,25 @@ export function ticketModel(bridge, owner, project) {
   return availableModels(bridge).find(m => assigned.includes(modelKey(m)));
 }
 
-export function init({ cfg, bridge, registerHttp }) {
-  if (typeof cfg.token !== 'string' || cfg.token.length < 32) throw Error('pstore-console requires a dedicated service token');
+let stopPersonal;
+export async function shutdown() { await stopPersonal?.(); stopPersonal = undefined; }
+
+export function init({ cfg, bridge, registerHttp, log }) {
+  if ((!cfg.personal || cfg.token !== undefined) && (typeof cfg.token !== 'string' || cfg.token.length < 32)) throw Error('pstore-console requires a dedicated service token');
   fs.mkdirSync(dir, { recursive: true, mode: 0o700 });
   const grants = readGrants();
   const pending = new Set();
   const models = () => availableModels(bridge);
-  const catalog = (admin, owner) => listProjects().filter(p => admin || grants[grantKey(owner, p.id)]?.length).map(p => ({
+  const allowed = (role, owner, project) => role === 'personal'
+    ? (cfg.personal.projects.includes(project) ? models().map(modelKey) : [])
+    : (grants[grantKey(owner, project)] || []);
+  const catalog = (role, owner) => listProjects().filter(p => role === 'admin' || allowed(role, owner, p.id).length).map(p => ({
     id: p.id, name: p.name, models: models().map(m => ({ id: modelKey(m), name: m.model || m.label,
-      enabled: !!grants[grantKey(owner, p.id)]?.includes(modelKey(m)) })).filter(m => admin || m.enabled),
+      enabled: allowed(role, owner, p.id).includes(modelKey(m)) })).filter(m => role === 'admin' || m.enabled),
   }));
 
   async function dispatch(role, a) {
-    if (a.action === 'projects') return { projects: catalog(role === 'admin', a.owner) };
+    if (a.action === 'projects') return { projects: catalog(role, a.owner) };
     const project = projectById(a.project);
     if (!project) fail(404, '项目不存在');
     const key = grantKey(a.owner, project.id);
@@ -52,8 +59,10 @@ export function init({ cfg, bridge, registerHttp }) {
       Object.assign(grants, next);
       return { ok: true };
     }
-    if (role !== 'dev' || !grants[key]?.length) fail(404, '项目尚未分配');
-    const prefix = chatPrefix(a.owner, project.id);
+    const assigned = () => allowed(role, a.owner, project.id);
+    if (role === 'admin' || !assigned().length) fail(404, '项目尚未分配');
+    const identity = role === 'personal' ? JSON.stringify([new URL(cfg.personal.url).origin, a.owner]) : a.owner;
+    const prefix = chatPrefix(identity, project.id);
     if (a.action === 'list') {
       return { chats: bridge.sessionsSnapshot().filter(s => s.project === project.id && s.session_id.startsWith(prefix))
         .map(s => ({ id: s.session_id.slice(prefix.length), title: s.remark || s.title || '新对话', time: s.last_msg_ts || 0 }))
@@ -73,7 +82,7 @@ export function init({ cfg, bridge, registerHttp }) {
         .map(m => ({ id: m.id, role: m.role, text: String(m.text).slice(0, 16000) }));
       return { messages, active: !!(s?.turn_active || pending.has(sid)) };
     }
-    const model = models().find(m => modelKey(m) === a.model && grants[key].includes(a.model));
+    const model = models().find(m => modelKey(m) === a.model && assigned().includes(a.model));
     if (!model || typeof a.text !== 'string' || !a.text.trim() || a.text.length > 8000) fail(400, '请选择已分配的模型并填写消息（最多 8000 字符）');
     if (pending.has(sid) || s?.turn_active || bridge.activeCount() >= bridge.maxActive) fail(409, '会话或执行器正忙，请稍后重试');
     pending.add(sid);
@@ -85,11 +94,13 @@ export function init({ cfg, bridge, registerHttp }) {
       }
       if (!s || s.closed || s.backend !== 'codex' || s.cwd !== project.path || s.permission_mode !== 'read-only') fail(409, '项目会话不可用，请检查执行器配置');
       await s.setChannel(model.channel ? channelByName(model.channel) : null, model.model || null, null, !model.channel);
-      if (!grants[key]?.includes(a.model)) fail(409, '项目权限已变更');
+      if (!assigned().includes(a.model)) fail(409, '项目权限已变更');
       if (!await s.startTurn(a.text.trim(), sid, [])) fail(503, 'Codex 启动失败');
       return { ok: true };
     } finally { pending.delete(sid); }
   }
+  if (cfg.personal) stopPersonal = connectPersonal(cfg.personal, dir, dispatch, log);
+  if (!cfg.token) return;
   registerHttp(route, async (req, res) => {
     function reply(status, data) {
       res.writeHead(status, { 'content-type': 'application/json', 'cache-control': 'no-store' }).end(JSON.stringify(data));
