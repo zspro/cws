@@ -15,3 +15,4 @@ test_results.json
 data/
 kxlog.jsonl
 bridge.log
+cc-remote/
