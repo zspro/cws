@@ -1051,7 +1051,7 @@ export class Bridge {
     if (target === 'codebuddy-tui') await ns.start();
   }
 
-  async newSession(ws, params, echo) {
+  async newSession(ws, params, echo, useDefaultChannel = true) {
     const sid = params.session_id || crypto.randomBytes(16).toString('hex');
     if (!isValidSid(sid)) {
       await this._wsSend(ws, { post_type: 'error', code: 'bad_session_id', echo });
@@ -1163,7 +1163,7 @@ export class Bridge {
       await this._wsSend(ws, { post_type: 'session_queued', session_id: sid, position: idx + 1, echo });
       return;
     }
-    if (!channel && channelState.defaultChannel) channel = channelByName(channelState.defaultChannel);
+    if (useDefaultChannel && !channel && channelState.defaultChannel) channel = channelByName(channelState.defaultChannel);
     // 后端-渠道协议校验：anthropic 渠道只配 claude，openai 渠道只配 codex/codebuddy
     if (channel && !this._channelProtocolOk(backend, channel)) {
       await this._wsSend(ws, {

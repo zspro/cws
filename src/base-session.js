@@ -533,6 +533,7 @@ export class BaseSession {
     this._turn_seen = false;
     try {
       await this._writeTurn(modelText, echo, imgs);
+      return true;
     } catch (e) {
       // 写轮失败（openclaw chat.send 被拒/superseded 等）：不留僵尸 turn_active
       this.turn_active = false;

@@ -18,6 +18,14 @@
     "enabled": true,
     "dir": "webui"
   },
+  "plugins": {
+    "pstore": {
+      "enabled": false,
+      "base_url": "https://pstore.example.com",
+      "poll_seconds": 30,
+      "projects": { "com.example.app": "CWS_PROJECT_ID" }
+    }
+  },
   "gateways": {
     "openclaw": {
       "url": "ws://127.0.0.1:18789",

@@ -216,3 +216,25 @@ sudo systemctl daemon-reload && sudo systemctl enable --now cws
 - secrets.json 0600；从环境变量解析的 key 永不落盘。
 - WebUI 静态服务带路径穿越防护（403/404）。
 
+
+## 自动接 PStore 新工单
+
+用户向应用开发者提交反馈后，CWS 可以在该应用的源码目录启动一轮只读 Codex 调查。打开 CWS 会话列表里的「PStore · 工单标题」即可查看调查结果并追问。
+
+1. 部署带有 `GET /api/pstore/dev/tickets/agent-inbox` 的 PStore 后端，在开发者门户创建仅含 `read` 权限的 API 令牌。
+2. 在 CWS 注册应用的源码目录，记下项目 ID。将 `config.example.json` 的 `plugins.pstore` 配置复制到自己的 `config.json`，启用 `enabled: true`，填写 PStore 地址和应用 ID 到 CWS 项目 ID 的映射。先确认这个项目可以在 CWS 中运行 Codex。若默认渠道用于 Claude，可在 `plugins.pstore.channel` 指定一个已配置的 OpenAI 协议渠道名。
+3. 在本机 `secrets.json` 的 `plugins.pstore.token` 填入开发者令牌，重启 CWS。首次请求成功后，在设备上给该应用提交一张新工单。空闲时通常一个轮询周期内就能看到会话，默认周期为 30 秒。
+
+每个应用由一个 CWS 实例订阅。首次启动从当前最新位置开始，随后会补接停机期间仍处于 open 状态的新单。重启时保留 `data/pstore/` 和 `workspaces/`。满员或 Codex 进程无法启动时保留进度，下轮再试。进程启动后记录接单进度，后续模型执行错误可在对应会话中跟进。用户提交的标题和正文会进入该项目的 Codex 会话。本插件只启动调查，回复用户、改代码和提交版本由后续操作决定。
+
+## PStore 内的项目聊天
+
+可选插件 `pstore-console` 为 PStore 运营后台提供项目和可用模型的分配接口，为开发者门户提供独立对话、历史和逐轮选模型。门户会话使用独立编号。模型运行沿用 CWS 的 Codex 适配器。将插件部署在开发者专用执行器上，配置单独的服务令牌、工作目录和端口；已有 CWS 实例可以继续独立运行。要将新工单会话也呈现在门户里，可设置工单插件的 `console_owner` 为令牌所属的开发者 ID。
+
+[两端配置和开通步骤](https://github.com/zspro/pstore-backend/blob/feature/echo-ticket-mcp/DEPLOY.md#pstore-agent-工作台可选)
+
+### 在自己的服务器上接收 PStore 网页消息
+
+在 PStore 开发者平台打开 **Agent 工作台 → 生成配对码**。将页面给出的配置合并到本机 CWS 的 `secrets.json`，把 `personal.projects` 填成愿意提供给该账号的本机项目 ID，然后重启 CWS。项目必须已在 CWS 注册，且本机 Codex 可以运行。开发者可以在网页中为每轮消息选择本机可用的 Codex 模型，模型调用使用这台服务器的账号。
+
+CWS 通过 HTTPS 主动长轮询 PStore，无需给个人服务器配置公网入口。配对码十分钟内有效且只能兑换一次。首次连接后可以从配置中移除 `pair_code`，保留 `personal.url`、`personal.projects` 以及本机 `data/pstore-console/personal.json`。会话在 `workspaces/` 中保存。网页中可以解除绑定，或生成新码替换执行器。保留旧执行器的数据可供之后重新绑定查看。本机到 PStore 的消息和回复会经过 PStore 服务端转发。

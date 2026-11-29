@@ -6,7 +6,8 @@ import process from 'node:process';
 const args = process.argv.slice(2);
 const prompt = args[args.length - 1] || '';
 const resumeIdx = args.indexOf('resume');
-const threadId = resumeIdx >= 0 && args[resumeIdx + 1] ? args[resumeIdx + 1]
+const threadIndex = resumeIdx + (args[resumeIdx + 1] === '--' ? 2 : 1);
+const threadId = resumeIdx >= 0 && args[threadIndex] ? args[threadIndex]
   : 'mock-' + Math.random().toString(16).slice(2, 14);
 
 function out(obj) { process.stdout.write(JSON.stringify(obj) + '\n'); }
