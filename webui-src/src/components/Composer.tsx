@@ -6,7 +6,8 @@ import { ModelSelector } from "@heroui-pro/react/model-selector";
 import type { ModelSelectorModel } from "@heroui-pro/react/model-selector";
 import { store, useStore } from "../store";
 import type { ImgAttachment, SessionInfo } from "../types";
-import { IconModel, IconImage, IconX } from "../icons";
+import { IconImage, IconX } from "../icons";
+import { modelIcon } from "../model-icons";
 
 const MAX_IMAGES = 3;
 const MAX_BYTES = 6 * 1024 * 1024;
@@ -60,11 +61,11 @@ function ModelPicker({ info }: { info: SessionInfo }) {
     shortName: "默认模型",
     provider: officialLabel,
     description: "由后端默认渠道和模型接管",
-    icon: <IconModel size={14} />,
+    icon: modelIcon(officialLabel, info.model),
   }];
   for (const g of groups) {
     for (const m of g.models) {
-      models.push({ id: g.channel + "\u0001" + m, name: m, shortName: m, provider: g.label, icon: <IconModel size={14} /> });
+      models.push({ id: g.channel + "\u0001" + m, name: m, shortName: m, provider: g.label, icon: modelIcon(g.channel, g.label, m) });
     }
   }
 
