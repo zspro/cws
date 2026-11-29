@@ -132,6 +132,12 @@ export const IconSync = ({ size = 16, className }: P) =>
     </>
   ));
 
+/** 四角星：模型（AI）选择器前缀 */
+export const IconModel = ({ size = 16, className }: P) =>
+  base(size, className, (
+    <path d="M12 3.2c.9 4.2 3.6 6.9 7.8 7.8-4.2.9-6.9 3.6-7.8 7.8-.9-4.2-3.6-6.9-7.8-7.8 4.2-.9 6.9-3.6 7.8-7.8Z" />
+  ));
+
 /** 手表：卡西（手表助手） */
 export const IconWatch = ({ size = 16, className }: P) =>
   base(size, className, (

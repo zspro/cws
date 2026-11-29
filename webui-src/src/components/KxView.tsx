@@ -12,7 +12,7 @@ import { PromptInput } from "@heroui-pro/react/prompt-input";
 import { store, useStore } from "../store";
 import { md } from "../markdown";
 import type { KxLogEntry } from "../types";
-import { IconWatch } from "../icons";
+import { IconModel, IconWatch } from "../icons";
 
 const QUICK = ["桥现在什么状态？", "有哪些会话？", "检查更新", "渠道体检"];
 
@@ -95,16 +95,16 @@ export default function KxView() {
 
   /** 渠道 + 模型统一用 ModelSelector 呈现：每个渠道一组，首项 = 渠道默认模型 */
   const models: ModelSelectorModel[] = [
-    { id: DEFAULT_MODEL_ID, name: "服务端默认渠道", shortName: "服务端默认", provider: "默认" },
+    { id: DEFAULT_MODEL_ID, name: "服务端默认渠道", shortName: "服务端默认", provider: "默认", icon: <IconModel size={14} /> },
   ];
   for (const c of st.channels) {
     const group = c.label || c.name;
-    models.push({ id: c.name + "\u0001", name: "渠道默认模型", shortName: "渠道默认", provider: group });
+    models.push({ id: c.name + "\u0001", name: "渠道默认模型", shortName: "渠道默认", provider: group, icon: <IconModel size={14} /> });
     const seen = new Set<string>();
     for (const m of [c.model, ...(c.models || [])]) {
       if (!m || seen.has(m)) continue;
       seen.add(m);
-      models.push({ id: c.name + "\u0001" + m, name: m, shortName: m, provider: group });
+      models.push({ id: c.name + "\u0001" + m, name: m, shortName: m, provider: group, icon: <IconModel size={14} /> });
     }
   }
 
