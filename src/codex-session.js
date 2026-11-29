@@ -2,6 +2,7 @@
 // No resident process: each turn spawns a fresh codex exec (resume <thread_id>
 // keeps conversation context). Verified against openai/codex source (exec_events.rs).
 import readline from 'node:readline';
+import { once } from 'node:events';
 import process from 'node:process';
 import { BaseSession } from './base-session.js';
 import { CODEX_BIN } from './config.js';
@@ -11,7 +12,7 @@ import {
 
 // permission_mode → codex exec flags (verified against codex 0.154.0)
 const SANDBOX_FLAGS = {
-  'read-only': [],
+  'read-only': ['--sandbox', 'read-only'],
   'workspace-write': ['--sandbox', 'workspace-write'],
   'danger-full-access': ['--sandbox', 'danger-full-access'],
   'full-auto': ['--dangerously-bypass-approvals-and-sandbox'],
@@ -99,7 +100,9 @@ export class CodexSession extends BaseSession {
       env: _procEnv(this.channel),
     });
     this.proc.stderr.on('data', () => {}); // keep stderr from blocking the pipe
+    const spawned = once(this.proc, 'spawn');
     this._startReader();
+    await spawned;
     log('codex_turn_start', { session_id: this.id, pid: this.proc.pid, resume: !!this.thread_id });
   }
 
@@ -121,6 +124,7 @@ export class CodexSession extends BaseSession {
       });
     });
     rl.on('close', async () => {
+      if (proc !== this.proc) return;
       if (proc.exitCode !== null) log('codex_proc_exit', { session_id: this.id, code: proc.exitCode });
       if (this.turn_active && !this.aborted_sent) {
         this.turn_active = false;
