@@ -82,9 +82,9 @@ export class CodexSession extends BaseSession {
     }
     if (this.model_name) args.push('--model', this.model_name);
     if (this.thread_id) {
-      args.push('resume', this.thread_id, text);
+      args.push('resume', '--', this.thread_id, text);
     } else {
-      args.push(text);
+      args.push('--', text);
     }
     return args;
   }

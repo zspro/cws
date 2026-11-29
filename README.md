@@ -226,3 +226,9 @@ sudo systemctl daemon-reload && sudo systemctl enable --now cws
 3. 在本机 `secrets.json` 的 `plugins.pstore.token` 填入开发者令牌，重启 CWS。首次请求成功后，在设备上给该应用提交一张新工单。空闲时通常一个轮询周期内就能看到会话，默认周期为 30 秒。
 
 每个应用由一个 CWS 实例订阅。首次启动从当前最新位置开始，随后会补接停机期间仍处于 open 状态的新单。重启时保留 `data/pstore/` 和 `workspaces/`。满员或 Codex 进程无法启动时保留进度，下轮再试。进程启动后记录接单进度，后续模型执行错误可在对应会话中跟进。用户提交的标题和正文会进入该项目的 Codex 会话。本插件只启动调查，回复用户、改代码和提交版本由后续操作决定。
+
+## PStore 内的项目聊天
+
+可选插件 `pstore-console` 为 PStore 运营后台提供项目和可用模型的分配接口，为开发者门户提供独立对话、历史和逐轮选模型。门户会话使用独立编号。模型运行沿用 CWS 的 Codex 适配器。将插件部署在开发者专用执行器上，配置单独的服务令牌、工作目录和端口；已有 CWS 实例可以继续独立运行。要将新工单会话也呈现在门户里，可设置工单插件的 `console_owner` 为令牌所属的开发者 ID。
+
+[两端配置和开通步骤](https://github.com/zspro/pstore-backend/blob/feature/echo-ticket-mcp/DEPLOY.md#pstore-agent-工作台可选)

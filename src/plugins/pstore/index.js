@@ -1,4 +1,5 @@
 // Outbound, developer-scoped ticket subscription. Each configured app owns one cursor.
+import { chatPrefix, ticketModel } from '../pstore-console/index.js';
 import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -51,6 +52,7 @@ export function subscription({ cfg, bridge, log }, stateDir = path.join(BASE, 'd
       abort.signal.removeEventListener('abort', cancel);
     }
     if (!Array.isArray(data.items) || !Number.isSafeInteger(data.cursor) || data.cursor < 0) throw Error('invalid inbox response');
+    if (cfg.console_owner && data.owner !== cfg.console_owner) throw Error('PStore developer does not match console_owner');
     if (cursor === 'latest') {
       if (data.items.length) throw Error('unexpected bootstrap response');
       save(data.cursor);
@@ -60,11 +62,14 @@ export function subscription({ cfg, bridge, log }, stateDir = path.join(BASE, 'd
       if (stopped) return;
       if (item?.appid !== appid || typeof item.id !== 'string' || typeof item.subject !== 'string' || !/^[a-zA-Z0-9_-]{1,64}$/.test(item.id) || typeof item.body !== 'string' ||
           !Number.isSafeInteger(item.seq) || item.seq <= cursor || item.seq > data.cursor) throw Error('invalid inbox event');
-      const sid = 'pstore-' + digest(url.origin, appid, item.id);
+      const prefix = cfg.console_owner ? chatPrefix(cfg.console_owner, project) : 'pstore-';
+      const sid = prefix + digest(url.origin, appid, item.id);
+      const assigned = cfg.console_owner && ticketModel(bridge, cfg.console_owner, project);
+      if (cfg.console_owner && !assigned) throw Error('no model assigned in PStore console');
       let session = bridge.sessions.get(sid);
       if (!session || session.closed) {
         if (bridge.activeCount() >= bridge.maxActive) return;
-        await bridge.newSession(null, { session_id: sid, project, backend: 'codex', channel: cfg.channel, permission_mode: 'read-only' }, null);
+        await bridge.newSession(null, { session_id: sid, project, backend: 'codex', channel: assigned ? assigned.channel : cfg.channel, model: assigned?.model, permission_mode: 'read-only' }, null, !assigned);
         session = bridge.sessions.get(sid);
       }
       if (!session || session.closed) throw Error('project/session unavailable');
