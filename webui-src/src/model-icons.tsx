@@ -232,23 +232,10 @@ const openrouter = mark(
   "M18.654 3.87a5.087 5.087 0 110 10.174L23.7 19.09c.64.641.187 1.737-.72 1.737H8.48a8.479 8.479 0 010-16.958h10.175zM8.479 7.26a5.087 5.087 0 100 10.176 5.087 5.087 0 000-10.175z",
 );
 
-/** AiHubMix */
-const aihubmix = mark(
-  "#006FFB",
-  "M24 12c0 6.627-5.373 12-12 12S0 18.627 0 12 5.373 0 12 0s12 5.373 12 12zM11.864 5.913c-.322 1.01-.53 1.836-.623 2.48-.072.472-.072 1.072 0 1.8.072.731.072 1.336 0 1.814a2.79 2.79 0 01-.961 1.744 2.795 2.795 0 01-1.89.708 2.78 2.78 0 01-2.034-.84 2.792 2.792 0 01-.848-2.024c-.003-.7-.075-1.472-.216-2.316-.068-.422-.139-.775-.21-1.06l-.094-.384-.17.356a7.862 7.862 0 00-.758 3.244v.16a7.84 7.84 0 00.623 3.089 7.952 7.952 0 004.228 4.228 7.84 7.84 0 003.09.623 7.841 7.841 0 003.088-.623 7.952 7.952 0 004.228-4.228 7.84 7.84 0 00.624-3.09v-.159a7.862 7.862 0 00-.76-3.244l-.168-.356-.094.385c-.072.284-.142.637-.211 1.059-.14.844-.212 1.616-.216 2.316a2.793 2.793 0 01-.848 2.024 2.78 2.78 0 01-2.034.84 2.795 2.795 0 01-1.89-.708 2.79 2.79 0 01-.96-1.744c-.072-.478-.072-1.083 0-1.814.071-.728.071-1.328 0-1.8-.094-.644-.302-1.47-.624-2.48L12 5.496l-.136.417zm3.22 11.396a6.387 6.387 0 01-3.084.778 6.387 6.387 0 01-3.084-.778 6.38 6.38 0 01-1.771-1.399c-.063-.07.01-.178.102-.153.369.1.75.15 1.144.15.781 0 1.508-.197 2.18-.59a4.253 4.253 0 001.349-1.233.099.099 0 01.16 0c.357.505.807.916 1.35 1.232.672.394 1.398.591 2.18.591.393 0 .775-.05 1.144-.15.09-.025.164.083.102.153a6.379 6.379 0 01-1.771 1.399z",
-);
-
 /** Vercel AI Gateway */
 const vercel = mark(
   "currentColor",
   "M12 0l12 20.785H0L12 0z",
-);
-
-/** Dify */
-const dify = mark(
-  "#0033FF",
-  "M7.043 6.487c1.635 0 2.241-1.003 2.241-2.243S8.681 2 7.044 2C5.405 2 4.801 3.003 4.801 4.244c0 1.24.604 2.243 2.241 2.243z",
-  "M14.883 6.97v1.443h-3.679v3.203h3.68v8.012H8.801V8.41h-8v3.203h4.48v8.012H0v3.203h24v-3.203h-5.6v-8.012H24V8.41h-5.6V5.206H24V2.003h-4.161a4.97 4.97 0 00-4.961 4.967h.005z",
 );
 
 /** 顺序敏感：越靠前的越具体，命中即停 */
@@ -257,19 +244,19 @@ const RULES: [RegExp, ReactNode][] = [
   [/deepseek|(?:^|[\s_-])ds(?:$|[\s_-])/i, deepseek],
   [/kimi|(?:^|[\s_-])k3(?:$|[\s_-])/i, kimi],
   [/moonshot|月之暗面/i, moonshot],
-  [/glm|zhipu|chatglm|bigmodel|智谱/i, zhipu],
+  [/glm|zhipu|chatglm|bigmodel|cogview|cogvideo|智谱/i, zhipu],
   [/bailian|百炼/i, bailian],
   [/qwen|tongyi|dashscope|千问/i, qwen],
   [/siliconcloud|siliconflow|硅基/i, siliconcloud],
   [/volcengine|volces|火山|doubao|豆包/i, volcengine],
-  [/stepfun|阶跃/i, stepfun],
+  [/stepfun|step[-_]|阶跃/i, stepfun],
   [/hunyuan|混元|tencent/i, hunyuan],
-  [/minimax/i, minimax],
+  [/minimax|abab/i, minimax],
   [/xiaomi|mimo/i, mimo],
   [/baichuan|百川/i, baichuan],
   [/(?:^|[\s_.-])yi(?:$|[\s_.-])|lingyi|零一/i, yi],
   [/wenxin|ernie|文心|baidu/i, wenxin],
-  [/spark|星火|xf-yun/i, spark],
+  [/spark|星火|xf-yun|generalv/i, spark],
   [/grok|xai/i, grok],
   [/mistral|mixtral|codestral/i, mistral],
   [/cohere/i, cohere],
@@ -284,16 +271,14 @@ const RULES: [RegExp, ReactNode][] = [
   [/bedrock|aws/i, bedrock],
   [/meta|llama/i, meta],
   [/openrouter/i, openrouter],
-  [/aihubmix/i, aihubmix],
   [/vercel/i, vercel],
-  [/dify/i, dify],
-  [/gemini|google|gemma/i, gemini],
-  [/gpt|openai|chatgpt|(?:^|[\s_-])o[1-9](?:$|[\s_-])/i, openai],
+  [/gemini|google|gemma|veo|nano-banana/i, gemini],
+  [/gpt|openai|chatgpt|dall-?e|whisper|sora|(?:^|[\s_-])o[1-9](?:$|[\s_-])/i, openai],
 ];
 
 /** 明确的中转站 / 聚合站：先于厂商判断，免得 "pgrok" 命中 grok、"gptsapi" 命中 gpt */
 const RELAY_NAMES =
-  /penguin|ccmax|aiport|pgrok|cherryin|rikkahub|foxcode|ackai|marucode|apimart|302\.?ai|stain|yunwu|云雾|gptsapi|随想|小马|公益|帕拉图|次元/i;
+  /dify|aihubmix|penguin|ccmax|aiport|pgrok|cherryin|rikkahub|foxcode|ackai|marucode|apimart|302\.?ai|stain|yunwu|云雾|gptsapi|随想|小马|公益|帕拉图|次元/i;
 
 /** 名字里带这些词的，同样按转发渠道处理 */
 const RELAY_WORDS = /中转|网关|聚合|转发|镜像|算力|relay|gateway|aggregat|proxy|oneapi|new-?api/i;
